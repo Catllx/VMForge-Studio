@@ -36,7 +36,7 @@
 | 默认账号 / Default login | `admin` / `qwe123R!`（`core/auth.py: DEFAULT_USER / DEFAULT_PASSWORD`）；登录后请改 |
 | 客户机账号 / Guest accounts | SSH `labadmin` / `qwe123R!`；root（启用后）`qwer123R!`；测试用户 `test` / `qwe123` |
 | 第三方组件 / Vendored | `web/novnc/` noVNC 1.5（MPL 2.0，保留其 `LICENSE.txt`）；`runtime/`（PSF） |
-| 交接时服务状态 | 主服务仍在运行（PID 17480，监听 58888/58889）。`stop.bat` 可停；**不会关闭已开机虚拟机** |
+| 交接时服务状态 | 主服务仍在运行（PID 31280，监听 58888/58889）。`stop.bat` 可停；**不会关闭已开机虚拟机** |
 
 ---
 
@@ -97,13 +97,13 @@
 |---|---|
 | `auth.py` | PBKDF2 哈希、用户/会话 JSON、限流、登录、`ensure_initialized()` |
 | `env.py` | 路径探测、`settings()` / `save_settings()`、`path_health()`、`env_issues()`、`run()` / `vmrun()`、日志、ISO 扫描、元数据 `vms.json`、`inventory.vmls` 增删、虚拟网络解析 |
-| `identity.py` | 克隆身份初始化、firstboot seed、`/api/identity/report` 回调判定、`report_url_for()`（动态 hostIp）、`evaluate()` |
+| `identity.py` | 克隆身份初始化、firstboot seed、`/api/identity/report` 回调判定、`report_url_for()`（动态 hostIp）、`evaluate()`；全新安装完成回报：`install_report_commands()` / `kickstart_post_lines()` / `autoinstall_late_commands()` / `preseed_late_command()` 注入一次性 `vmforge-install-report` systemd 服务，`/api/install/report`（58889 回调监听 + 主服务公开入口）记录 `register_install()` / `accept_install_report()` / `get_install_report()` |
 | `jobs.py` | `Job` / `JobManager`；`MAX_JOBS=60`、`MAX_LOGS=1200`；`create/run/clear/save`；`clear` 永不清理 running |
 | `netconf.py` | DHCP 保留增删、`ensure_pool()`、`restart_dhcp()`、`leases()`、`used_ips()`、`ip_owners()`、`probe_alive()`、`ip_status()` |
-| `provision.py` | 批量编排：`create_batch`、`batch_power`、`batch_snapshot`、`batch_delete(concurrency=5)`、看门狗、`net_info()`、`parse_ip_range()`、`find_free_ips()`、Debian 自动 GRUB 注入 |
+| `provision.py` | 批量编排：`create_batch`、`batch_power`、`batch_snapshot`、`batch_delete(concurrency=5)`、看门狗、`net_info()`、`parse_ip_range()`、`find_free_ips()`、Debian 自动 GRUB 注入；`_skip_boot_thread()` 开机后自动选中 Anaconda Install 项；`waitInstall` 以「装好的系统首次启动回调宿主机 + SSH 22 可连」判定安装完成（记录真实 `installSeconds`） |
 | `reset.py` | 一键重置：`preview(level)` 影响清单 + 一次性 token，`execute()` 清历史 / 删全部 VM；保留账号与 settings |
-| `unattend.py` | `detect_iso()` 按 ISO 文件名识别 family；`build_kickstart()` / `build_autoinstall()` / `build_preseed()` / `build_seed_iso()`；`sha512_crypt()` 纯标准库实现 |
-| `vmops.py` | `.vmx` 读写、VM 列表、运行态快照、`check_tools()`、电源/快照/磁盘/克隆/删除、截图与屏幕像素探测、guest IP/SSH/命令执行、VNC 端口分配与释放 |
+| `unattend.py` | `detect_iso()` 按 ISO 文件名识别 family；`build_kickstart()` / `build_autoinstall()` / `build_preseed()` / `build_seed_iso()`；`sha512_crypt()` 纯标准库实现；纯标准库 ISO9660 GRUB 解析 `parse_grub_menu()` / `boot_menu_plan()`（判断菜单默认项、是否带 `rd.live.check`、需按几次 ↑） |
+| `vmops.py` | `.vmx` 读写、VM 列表、运行态快照、`check_tools()`、电源/快照/磁盘/克隆/删除、截图与屏幕像素探测、guest IP/SSH/命令执行、VNC 端口分配与释放；`skip_boot_menu()`（原生 VNC 键盘跳过安装盘 GRUB 60 秒等待/自检）、`_run_steps()`（多步合并为一次上传+执行+回传） |
 | `winutil.py` | `move_to_recycle()`（`SHFileOperationW`）、`empty_recycle_bin()` |
 | `rfb.py` | 极简 RFB/VNC 客户端与 DES challenge-response |
 | `wsproxy.py` | WebSocket 握手、帧读写、⇄ VNC 转发 |

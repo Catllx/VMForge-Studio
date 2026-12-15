@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from . import env, netconf, unattend, vmops
+from . import env, identity, netconf, unattend, vmops
 from .env import VDISK, run
 
 
@@ -236,6 +236,16 @@ def create_one(job, vm, spec):
     if spec.get("unattended") and vm.get("iso"):
         det = unattend.detect_iso(vm["iso"])
         if det["family"] in ("anaconda", "subiquity", "preseed"):
+            # 全新安装：为这台机生成一次性 token，装好的系统首次启动时回调宿主机；
+            # 只有收到回调（且 SSH 可连）才算安装完成，不再拿安装器提前开的 22 端口误判。
+            if not vm.get("installToken"):
+                try:
+                    url = identity.install_report_url_for(vm.get("netType") or "nat")
+                    tok = identity.new_token()
+                    vm["installToken"], vm["reportUrl"] = tok, url
+                except Exception as e:  # noqa: BLE001
+                    job.log("  [%s] 无法生成安装完成回调地址，将退回端口探测（可能提前判定）: %s"
+                            % (vm["name"], e), "warn")
             p = {
                 "family": det["family"],
                 "name": vm["name"],
@@ -252,6 +262,8 @@ def create_one(job, vm, spec):
                 "timezone": spec.get("timezone") or "Asia/Shanghai",
                 "installTools": spec.get("installTools", False),
                 "firmware": vm["firmware"],
+                "installToken": vm.get("installToken") or "",
+                "reportUrl": vm.get("reportUrl") or "",
             }
             try:
                 seed_iso, note = unattend.build_seed_iso(p)
@@ -281,6 +293,8 @@ def create_one(job, vm, spec):
     vmx_path = os.path.join(folder, vm["name"] + ".vmx")
     vmops.write_vmx(vmx_path, build_vmx_cfg(spec, vm))
     env.register_in_inventory(vmx_path, vm["name"])
+    if vm.get("installToken"):
+        identity.register_install(vm["installToken"], vm["name"], vmx_path)
 
     def _write_meta(meta):
         meta[env.meta_key(vmx_path)] = {
@@ -333,12 +347,28 @@ def create_batch(job, spec):
     t_batch = time.time()
     done = {}
     inst_secs = {}
-    job.log("开始批量创建 %d 台虚拟机（镜像：%s）" % (count, spec.get("isoName") or "无 ISO"))
+    job.log("开始批量创建 %d 台虚拟机（镜像：%s，从本地 ISO 离线安装，不联网下载）"
+            % (count, spec.get("isoName") or "无 ISO"))
 
     iso_path = spec.get("isoPath") or ""
     if iso_path and not os.path.isfile(iso_path):
         job.log("ISO 文件不存在：%s" % iso_path, "error")
         return
+    # Anaconda 系安装盘 GRUB 默认等 60 秒（部分默认项还是 Test media 整盘自检）：
+    # 解析 ISO 里的 grub.cfg 算出键位，开机后用 VNC 键盘直接选中 Install 项。
+    boot_plan = None
+    if iso_path:
+        try:
+            det_iso = unattend.detect_iso(spec.get("isoName") or os.path.basename(iso_path))
+            if det_iso["family"] == "anaconda":
+                boot_plan = unattend.boot_menu_plan(iso_path)
+                if boot_plan:
+                    job.log("启动菜单：开机后自动选中「%s」%s"
+                            % (boot_plan.get("label", "Install"),
+                               "，跳过光盘自检" if boot_plan.get("default_checks_media") else ""))
+        except Exception as e:  # noqa: BLE001
+            job.log("启动菜单解析失败（不影响安装）: %s" % e, "warn")
+            boot_plan = None
 
     net = net_info(spec.get("netType", "nat"), spec.get("vmnet"))
     static = spec.get("ipMode") == "static"
@@ -382,6 +412,8 @@ def create_batch(job, spec):
                 unattend.detect_iso(spec.get("isoPath") or "")["product"]),
             "uuid": str(uuid.uuid4()),
             "seedIso": None,
+            "installToken": "",
+            "reportUrl": "",
         })
 
     created = []
@@ -420,7 +452,12 @@ def create_batch(job, spec):
                 ok, msg = f.result()
                 if ok:
                     t_power[v["name"]] = time.time()
-                    job.target(v["name"], "running", stage="已开机，等待安装器")
+                    job.target(v["name"], "running", stage="已开机，正在引导安装器")
+                    if boot_plan:
+                        threading.Thread(
+                            target=_skip_boot_thread,
+                            args=(job, v["name"], os.path.join(v["folder"], v["name"] + ".vmx"), boot_plan),
+                            daemon=True).start()
                 job.log("  [%s] %s" % (v["name"], "已开机" if ok else "开机失败: " + msg), "info" if ok else "error")
                 if not ok:
                     job.target(v["name"], "error", stage="开机失败", msg=msg)
@@ -447,13 +484,14 @@ def create_batch(job, spec):
     if spec.get("waitInstall") and created and spec.get("unattended"):
         job.set_stage("等待系统安装")
         timeout = int(spec.get("installTimeout") or 2400)
-        job.log("等待无人值守安装完成（最长 %d 分钟），就绪判定不依赖 VMware Tools ..." % (timeout // 60))
+        job.log("等待安装完成（最长 %d 分钟）：全新系统装完重启、首次启动连网后主动回调宿主机，"
+                "宿主机收到回调并确认 SSH 可连才算完成（不再拿安装器提前开的 22 端口误判）"
+                % (timeout // 60))
         deadline = time.time() + timeout
-        pending = {v["name"]: (os.path.join(v["folder"], v["name"] + ".vmx"), v.get("ip") or "") for v in created}
+        pending = {v["name"]: (os.path.join(v["folder"], v["name"] + ".vmx"), v.get("ip") or "", v)
+                   for v in created}
         # Ubuntu(subiquity) 会弹 "Continue with autoinstall? (yes/no)" 要求确认，
         # 内核命令行里没有 autoinstall 参数时必然出现；这里按时间点自动把 yes 敲进去。
-        # ubuntu 的安装器在装的过程中就开着 22 端口（subiquity 自带 sshd），
-        # 光看端口会把它当"装完"，所以按镜像类型给一个最短等待时间。
         def _family(v):
             f = unattend.detect_iso(v.get("iso") or "")["family"]
             if f == "manual":  # iso 路径丢了就看镜像名，别把 Ubuntu 当手动安装
@@ -464,9 +502,9 @@ def create_batch(job, spec):
         job.log("镜像类型判定: %s" % ", ".join("%s=%s" % (k, v) for k, v in fam.items()))
         confirmed = {}
         hits = {}
-        stall = {}   # name -> {"sig": (磁盘MB, ready), "since": ts, "warn": ts}
+        stall = {}   # name -> {"sig": (磁盘MB, 已回报, ready), "since": ts, "warn": ts}
         while pending and time.time() < deadline:
-            for name, (vmx, planned_ip) in list(pending.items()):
+            for name, (vmx, planned_ip, vm) in list(pending.items()):
                 elapsed = time.time() - t_power.get(name, t_batch)
                 if fam.get(name) == "subiquity":
                     for mark in (55, 80, 105, 130, 160):
@@ -477,19 +515,42 @@ def create_batch(job, spec):
                             time.sleep(0.4)
                             confirmed.setdefault(name, set()).add(mark)
                             job.log("  [%s] 自动确认 autoinstall 提示（第 %d 秒）" % (name, mark), "info")
-                ready, ip, how = vmops.guest_ready(vmx, planned_ip)
-                # Ubuntu 的安装器在安装过程中就会开着 22 端口（subiquity 自带的 sshd），
-                # 光看端口会把它当"装完"。实测安装至少 5 分钟，所以 subiquity 加一个下限。
-                if ready and fam.get(name) == "subiquity" and elapsed < 330:
-                    ready = False
+                token = vm.get("installToken") or ""
+                reported = False
+                ip = planned_ip
+                how = ""
+                if token:
+                    rep = identity.get_install_report(token) or {}
+                    reported = rep.get("status") == "received"
+                    if reported:
+                        ip = (rep.get("ip") or "").strip() or planned_ip
+                    # 系统真的装完并首次启动才会回报；再确认 SSH 已起来即真正可登录
+                    ready = bool(reported and ip and vmops.tcp_open(ip, 22, timeout=1.5))
+                    if ready:
+                        how = "装好的系统首次启动回报，SSH 已可连"
+                else:
+                    # 没拿到回报 token（生成回调地址失败等）才退回端口探测，可能提前判定
+                    ready, ip2, how_old = vmops.guest_ready(vmx, planned_ip)
+                    ip = ip2 or ip
+                    # Ubuntu 的安装器在安装过程中就会开着 22 端口（subiquity 自带的 sshd），
+                    # 光看端口会把它当"装完"。实测安装至少 5 分钟，所以 subiquity 加一个下限。
+                    if ready and fam.get(name) == "subiquity" and elapsed < 330:
+                        ready = False
+                    if ready:
+                        how = {"tools": "Tools", "ssh": "SSH 端口", "lease": "DHCP 租约",
+                               "rdp": "RDP 端口"}.get(how_old, str(how_old))
                 if ready:
-                    # 连续两次探测都就绪才算装完（安装途中也可能短暂开端口，避免误判）
-                    hits[name] = hits.get(name, 0) + 1
+                    # 端口探测路径要求连续两次探测都就绪（安装途中也可能短暂开端口）；
+                    # 回报路径已由"装完首次启动 + SSH 可连"双重确认，无需复检。
+                    if token:
+                        hits[name] = 2
+                    else:
+                        hits[name] = hits.get(name, 0) + 1
                 else:
                     hits[name] = 0
 
-                # 进展信号：主磁盘实际占用 + 是否就绪。长时间不变就判定为"卡住"，打印诊断
-                sig = (_disk_mb(vmx), bool(ready))
+                # 进展信号：主磁盘实际占用 + 是否已回报 + 是否就绪。长时间不变就判定"卡住"，打印诊断
+                sig = (_disk_mb(vmx), reported, bool(ready))
                 st = stall.setdefault(name, {"sig": sig, "since": time.time(), "warn": 0.0})
                 if sig != st["sig"]:
                     st["sig"] = sig
@@ -500,9 +561,8 @@ def create_batch(job, spec):
                     done[name] = ip
                     secs = int(time.time() - t_power.get(name, t_batch))
                     inst_secs[name] = secs
-                    job.log("  [%s] 安装完成，IP = %s（%s 判定），耗时 %s"
-                            % (name, ip, {"tools": "Tools", "ssh": "SSH 端口", "lease": "DHCP 租约",
-                                          "rdp": "RDP 端口"}.get(how, how), _dur(secs)), "info")
+                    job.log("  [%s] 安装完成，IP = %s（%s），耗时 %s"
+                            % (name, ip, how, _dur(secs)), "info")
                     job.target(name, "done", stage="安装完成（%s），IP %s" % (_dur(secs), ip))
 
                     def _mark(meta, _ip=ip, _secs=secs, _k=env.meta_key(vmx)):
@@ -519,20 +579,26 @@ def create_batch(job, spec):
 
                 if ready:
                     job.target(name, "running", stage="复检就绪状态（%s）" % _dur(elapsed))
+                elif reported:
+                    job.target(name, "running", stage="系统已回报安装完成，等待 SSH（已 %s）" % _dur(elapsed))
                 else:
                     job.target(name, "running", stage="等待安装（已 %s · 磁盘 %d MB）" % (_dur(elapsed), sig[0]))
                     idle = time.time() - st["since"]
                     if idle > 300 and time.time() - st["warn"] > 300:
                         st["warn"] = time.time()
-                        job.log("  [%s] 已 %s 没有实际进展（磁盘 %d MB 未增长、未检测到系统就绪），开始诊断"
+                        job.log("  [%s] 已 %s 没有实际进展（磁盘 %d MB 未增长、未收到安装完成回报），开始诊断"
                                 % (name, _dur(idle), sig[0]), "warn")
                         _diagnose(job, name, vmx, planned_ip)
             if pending:
-                time.sleep(10)
+                time.sleep(3)
         for name in list(pending):
-            job.log("  [%s] 安装超时：%s 内未检测到系统就绪（最后磁盘占用 %d MB），已停止等待"
-                    % (name, _dur(timeout), _disk_mb(pending[name][0])), "error")
-            job.target(name, "error", stage="安装超时，未检测到系统就绪",
+            vmx, planned_ip, vm = pending[name]
+            tok = vm.get("installToken") or ""
+            rep = (identity.get_install_report(tok) or {}) if tok else {}
+            tail_txt = "，已收到回报但 SSH 未可连" if rep.get("status") == "received" else "，未收到安装完成回报"
+            job.log("  [%s] 安装超时：%s 内未完成（最后磁盘占用 %d MB%s），已停止等待"
+                    % (name, _dur(timeout), _disk_mb(vmx), tail_txt), "error")
+            job.target(name, "error", stage="安装超时，未完成",
                        msg="可查看任务日志和控制台画面，或稍后刷新重试")
             job.result(name=name, ok=False, msg="安装超时")
         if not pending:
@@ -667,6 +733,19 @@ def _inject_debian_boot(job, name, vmx, token, timeout=240):
     except Exception as e:  # noqa: BLE001
         job.log("  [%s] 注入 Debian 引导参数失败: %s" % (name, e), "error")
         env.log_event("[%s] Debian 引导参数注入失败: %s" % (name, e))
+
+
+def _skip_boot_thread(job, name, vmx, plan):
+    """开机后自动跳过安装盘的 GRUB 60 秒等待 / 光盘自检（失败不影响安装）。"""
+    try:
+        time.sleep(0.5)
+        ok, msg = vmops.skip_boot_menu(vmx, plan, timeout=30)
+        if ok:
+            job.log("  [%s] 已自动选择启动项「%s」并回车（跳过菜单等待）" % (name, msg), "info")
+        else:
+            job.log("  [%s] 自动选择启动项未生效（%s），将等默认 60 秒超时后继续安装" % (name, msg), "warn")
+    except Exception as e:  # noqa: BLE001
+        job.log("  [%s] 自动选择启动项异常（不影响安装）: %s" % (name, e), "warn")
 
 
 def _diagnose(job, name, vmx, planned_ip):

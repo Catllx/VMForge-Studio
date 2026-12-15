@@ -20,9 +20,95 @@ from .env import MKISOFS, run
 
 FIRSTBOOT_PATH = "/usr/local/sbin/vmforge-identity"
 UNIT_NAME = "vmforge-identity.service"
+INSTALL_REPORT_PATH = "/usr/local/sbin/vmforge-install-report"
+INSTALL_REPORT_UNIT_NAME = "vmforge-install-report.service"
 REPORTS_FILE = os.path.join(env.DATA_DIR, "identity_reports.json")
 SEED_LABEL = "VMFIDENT"
 CALLBACK_PORT = 58889
+
+# 全新安装（非克隆）完成后，由装好的系统首次启动回报宿主机：
+# 只要系统真的重启进入装好的系统并连上网络，就会回调；端口/安装器阶段不会再误报。
+INSTALL_REPORT_SH = r"""#!/bin/bash
+# vmforge-install-report —— 全新安装的系统首次启动时回报宿主机（VMForge Studio 写入）
+set -u
+LOG=/var/log/vmforge-install-report.log
+STATE=/var/lib/vmforge
+TOKEN="__VMFORGE_INSTALL_TOKEN__"
+URL="__VMFORGE_INSTALL_URL__"
+mkdir -p "$STATE"
+exec >>"$LOG" 2>&1
+echo "=== $(date '+%F %T') install report start (token=$TOKEN) ==="
+[ -n "$TOKEN" ] && [ -n "$URL" ] || { echo "no token/url"; exit 0; }
+[ -f "$STATE/install-reported" ] && { echo "already reported"; exit 0; }
+ok_net=0
+for i in $(seq 1 30); do
+  if ip -4 addr show scope global 2>/dev/null | grep -q "inet "; then ok_net=1; break; fi
+  sleep 2
+done
+if [ "$ok_net" != "1" ]; then echo "network not ready, retry later"; exit 1; fi
+HOST="$(hostname 2>/dev/null || echo unknown)"
+IPADDR="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)"
+OSNAME="$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-${ID:-Linux}}")"
+OSNAME="$(printf '%s' "$OSNAME" | tr '&\n\r' '   ')"
+Q="kind=install&token=$TOKEN&hostname=$HOST&ip=$IPADDR&os=$OSNAME"
+
+post_report() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsS -m 6 -X POST "$URL" -H 'Content-Type: application/x-www-form-urlencoded' \
+      --data-urlencode "kind=install" --data-urlencode "token=$TOKEN" \
+      --data-urlencode "hostname=$HOST" --data-urlencode "ip=$IPADDR" \
+      --data-urlencode "os=$OSNAME" >/dev/null 2>&1
+    return $?
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    wget -q -T 6 -O /dev/null --header='Content-Type: application/x-www-form-urlencoded' \
+      --post-data="$Q" "$URL" >/dev/null 2>&1
+    return $?
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import sys,urllib.request; urllib.request.urlopen(urllib.request.Request(sys.argv[1],data=sys.argv[2].encode(),headers={"Content-Type":"application/x-www-form-urlencoded"}),timeout=6).read()' "$URL" "$Q" >/dev/null 2>&1
+    return $?
+  fi
+  local hostport="${URL#http://}" host path hp pp bodylen resp
+  host="${hostport%%/*}"
+  path="/${hostport#*/}"
+  hp="${host%%:*}"
+  pp="${host##*:}"
+  bodylen=${#Q}
+  exec 3<>"/dev/tcp/$hp/$pp" 2>/dev/null || return 1
+  printf 'POST %s HTTP/1.0\r\nHost: %s\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$path" "$host" "$bodylen" "$Q" >&3 || { exec 3>&- 3<&-; return 1; }
+  resp="$(head -n 1 <&3 2>/dev/null)"
+  exec 3>&- 3<&-
+  case "$resp" in *" 200 "*) return 0;; *) return 1;; esac
+}
+
+ok=0
+for i in $(seq 1 8); do
+  if post_report; then
+    ok=1; break
+  fi
+  sleep 2
+done
+echo "install report ok=$ok host=$HOST ip=$IPADDR os=$OSNAME"
+if [ "$ok" = "1" ]; then touch "$STATE/install-reported"; exit 0; fi
+exit 1
+"""
+
+INSTALL_REPORT_UNIT = """[Unit]
+Description=VMForge install completion report
+After=network.target
+ConditionPathExists=!/var/lib/vmforge/install-reported
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/vmforge-install-report
+Restart=on-failure
+RestartSec=8
+
+[Install]
+WantedBy=multi-user.target
+"""
 
 # ---------------- firstboot 脚本（目标系统内执行，bash） ----------------
 FIRSTBOOT_SH = r"""#!/bin/bash
@@ -352,18 +438,42 @@ def install_commands():
     ]
 
 
-def kickstart_post_lines():
+def install_report_commands(install_token="", report_url=""):
+    """把「装完回报宿主机」的服务装机注入目标系统（仅全新安装且有 token 时）。"""
+    if not install_token or not report_url:
+        return []
+    sh = (INSTALL_REPORT_SH
+          .replace("__VMFORGE_INSTALL_TOKEN__", install_token)
+          .replace("__VMFORGE_INSTALL_URL__", report_url))
+    return [
+        "mkdir -p /usr/local/sbin /var/lib/vmforge",
+        "echo %s | base64 -d > %s" % (_b64(sh), INSTALL_REPORT_PATH),
+        "chmod 755 %s" % INSTALL_REPORT_PATH,
+        "echo %s | base64 -d > /etc/systemd/system/%s" % (_b64(INSTALL_REPORT_UNIT), INSTALL_REPORT_UNIT_NAME),
+        "systemctl enable %s" % INSTALL_REPORT_UNIT_NAME,
+    ]
+
+
+def kickstart_post_lines(install_token="", report_url=""):
     lines = ["# ---- vmforge firstboot（克隆后身份初始化） ----"]
     lines += install_commands()
+    report = install_report_commands(install_token, report_url)
+    if report:
+        lines += ["# ---- vmforge install-report（首次启动回报安装完成） ----"] + report
     return "\n".join(lines)
 
 
-def autoinstall_late_commands():
-    return ["curtin in-target -- sh -c '%s'" % c for c in install_commands()]
+def autoinstall_late_commands(install_token="", report_url=""):
+    cmds = ["curtin in-target -- sh -c '%s'" % c for c in install_commands()]
+    cmds += ["curtin in-target -- sh -c '%s'" % c
+             for c in install_report_commands(install_token, report_url)]
+    return cmds
 
 
-def preseed_late_command():
+def preseed_late_command(install_token="", report_url=""):
     parts = ["in-target sh -c '%s'" % c for c in install_commands()]
+    parts += ["in-target sh -c '%s'" % c
+              for c in install_report_commands(install_token, report_url)]
     return "; ".join(parts)
 
 
@@ -393,6 +503,47 @@ def build_identity_seed(token, hostname, mac="", ip="", cidr="", netmask="", gat
     if rc != 0 or not os.path.isfile(iso):
         return None, "身份 seed ISO 制作失败: %s" % (out or "").strip()[:200]
     return iso, ""
+
+
+# ---------------- 安装完成回报（内存态，与服务同进程） ----------------
+_install_reports = {}
+_install_lock = threading.Lock()
+
+
+def register_install(token, vm_name, vmx):
+    with _install_lock:
+        if len(_install_reports) > 200:
+            old = sorted(_install_reports.items(), key=lambda kv: kv[1].get("registeredAt", 0))
+            for k, _v in old[:len(_install_reports) - 100]:
+                _install_reports.pop(k, None)
+        _install_reports[token] = {
+            "vm": vm_name, "vmx": vmx, "status": "waiting",
+            "registeredAt": time.time(),
+        }
+
+
+def accept_install_report(fields):
+    token = (fields.get("token") or "").strip()
+    if not token:
+        return False, "missing token"
+    now = time.time()
+    with _install_lock:
+        rec = _install_reports.setdefault(token, {"vm": "", "vmx": "", "registeredAt": now})
+        rec.update({
+            "status": "received", "receivedAt": now,
+            "hostname": fields.get("hostname", ""),
+            "ip": (fields.get("ip") or "").strip(),
+            "os": fields.get("os", ""),
+        })
+    env.log_event("安装完成回报: token=%s vm=%s host=%s ip=%s"
+                  % (token, rec.get("vm", ""), rec.get("hostname", ""), rec.get("ip", "")))
+    return True, "ok"
+
+
+def get_install_report(token):
+    with _install_lock:
+        r = _install_reports.get(token)
+        return dict(r) if r else None
 
 
 # ---------------- 报告回收 ----------------
@@ -494,15 +645,34 @@ def evaluate(report):
             "receivedAt": report.get("receivedAt"), "raw": report}
 
 
+def _callback_host(net=None):
+    """宿主机回调地址：优先按本次虚拟机所在虚拟网络（NAT/仅主机）取 hostIp。"""
+    nets = env.read_vmnet_conf()
+    host_ip = ""
+    cand = None
+    if isinstance(net, dict):
+        cand = net
+    elif isinstance(net, str):
+        cand = next((v for v in nets.values() if v.get("type") == net), None)
+    if cand:
+        host_ip = cand.get("hostIp") or cand.get("gateway") or ""
+    if not host_ip:
+        nat = nets.get("vmnet8") or {}
+        host_ip = nat.get("hostIp") or nat.get("gateway")
+    if not host_ip:
+        raise RuntimeError("未读取到 NAT 宿主机地址，请检查 VMware 虚拟网络配置 / "
+                           "NAT host address not found; check the VMware virtual network config")
+    return host_ip
+
+
 def report_url_for(net=None):
     """克隆机回调宿主机用的地址：宿主机虚拟网卡地址（hostIp）+ 回调端口。
 
     实测 NAT 客户机可访问 hostIp 的 58888/58889，而 NAT 网关地址不通。
     """
-    nets = env.read_vmnet_conf()
-    nat = nets.get("vmnet8") or {}
-    host_ip = nat.get("hostIp") or nat.get("gateway")
-    if not host_ip:
-        raise RuntimeError("未读取到 NAT 宿主机地址，请检查 VMware 虚拟网络配置 / "
-                           "NAT host address not found; check the VMware virtual network config")
-    return "http://%s:%d/api/identity/report" % (host_ip, CALLBACK_PORT)
+    return "http://%s:%d/api/identity/report" % (_callback_host(net), CALLBACK_PORT)
+
+
+def install_report_url_for(net=None):
+    """全新安装完成后，客户机首次启动回报「安装完成」的地址。"""
+    return "http://%s:%d/api/install/report" % (_callback_host(net), CALLBACK_PORT)

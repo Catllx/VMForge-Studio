@@ -428,6 +428,12 @@ def api_identity_report(handler, body):
     return {"ok": ok, "msg": msg}
 
 
+def api_install_report(handler, body):
+    """全新安装的系统首次启动后回报安装完成（客户机匿名 POST）。"""
+    ok, msg = identity.accept_install_report(body or {})
+    return {"ok": ok, "msg": msg}
+
+
 def api_probe_report(handler, body):
     """客户机把实测的 hostname / machine-id / SSH 指纹 / IP / 系统版本回报到宿主机。
 
@@ -532,7 +538,7 @@ def api_vm_user(handler, body):
                 return vmops.add_user(v["vmx"], username, user_password, guest_user, guest_pwd)
             return vmops.grant_user_sudo(v["vmx"], username, guest_user, guest_pwd)
 
-        with cf.ThreadPoolExecutor(max_workers=3) as ex:
+        with cf.ThreadPoolExecutor(max_workers=6) as ex:
             futs = {ex.submit(one, v): v for v in vms}
             for f in cf.as_completed(futs):
                 v = futs[f]
@@ -582,7 +588,7 @@ def api_vm_privilege(handler, body):
             return vmops.grant_user_sudo(v["vmx"], body.get("username") or env.settings()["addUserName"],
                                          user, pwd)
 
-        with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        with cf.ThreadPoolExecutor(max_workers=6) as ex:
             futs = {ex.submit(one, v): v for v in vms}
             for f in cf.as_completed(futs):
                 v = futs[f]
@@ -1063,6 +1069,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/identity/report":
                 self._json(api_identity_report(self, self._body()))
                 return
+            if path == "/api/install/report":
+                self._json(api_install_report(self, self._body()))
+                return
             # 客户机系统验收上报（表单）：供交付测试报告记录真实实测数据
             if path == "/api/probe/report":
                 n = int(self.headers.get("Content-Length") or 0)
@@ -1186,7 +1195,10 @@ def _start_identity_listener():
                                   urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
                 except Exception:  # noqa: BLE001
                     fields = {}
-                ok, msg = identity.accept_report(fields)
+                if self.path.startswith("/api/install/report") or fields.get("kind") == "install":
+                    ok, msg = identity.accept_install_report(fields)
+                else:
+                    ok, msg = identity.accept_report(fields)
                 data = json.dumps({"ok": ok, "msg": msg}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")

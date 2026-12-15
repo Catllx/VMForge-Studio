@@ -129,6 +129,7 @@ def build_kickstart(p):
     tools = p.get("installTools", True)
     # 关掉的话可以自己装 VMware 官方版 Tools，或装完再手动装 open-vm-tools
     tools_pkg = "open-vm-tools" if tools else ""
+    firstboot = identity.kickstart_post_lines(p.get("installToken", ""), p.get("reportUrl", ""))
     if tools:
         tools_post = """# 光盘里没有 open-vm-tools 的系统（如麒麟 V10）走在线源补装，失败也不影响装机
 if ! command -v vmtoolsd >/dev/null 2>&1; then
@@ -210,7 +211,7 @@ systemctl restart sshd 2>/dev/null || service sshd restart 2>/dev/null || true
         tools_pkg=tools_pkg,
         tools_post=tools_post,
         parts="\n".join(parts),
-        firstboot=identity.kickstart_post_lines(),
+        firstboot=firstboot,
     )
 
 
@@ -287,7 +288,8 @@ autoinstall:
         pkgs=pkgs,
         tools_cmd=tools_cmd,
         netplan=netplan,
-        firstboot_cmds="\n".join("    - " + c for c in identity.autoinstall_late_commands()),
+        firstboot_cmds="\n".join("    - " + c for c in identity.autoinstall_late_commands(
+            p.get("installToken", ""), p.get("reportUrl", ""))),
     )
 
 
@@ -338,7 +340,8 @@ d-i grub-installer/choose_bootdev select /dev/sda
 d-i preseed/late_command string {late_cmd}
 d-i finish-install/reboot_in_progress note
 """.format(
-        late_cmd=identity.preseed_late_command(),
+        late_cmd=identity.preseed_late_command(
+            p.get("installToken", ""), p.get("reportUrl", "")),
         host=p["hostname"],
         netcfg=(
             "d-i netcfg/disable_autoconfig boolean true\n"
@@ -422,3 +425,142 @@ def build_seed_iso(p, out_dir=None):
     if rc != 0 or not os.path.isfile(iso_path):
         return None, "seed ISO 制作失败: %s" % out.strip()[:300]
     return iso_path, "%s 无人值守（卷标 %s）" % (family, label)
+
+
+# ---------------- 启动菜单解析（跳过 GRUB 倒计时与光盘自检） ----------------
+def _iso_dir_records(f, lba, length):
+    """读 ISO9660 目录项，返回 [(name, lba, size, is_dir)]（不区分大小写匹配由调用方做）。"""
+    f.seek(lba * 2048)
+    data = f.read(length)
+    out, i = [], 0
+    while i + 34 <= len(data):
+        rl = data[i]
+        if rl == 0:
+            # 目录项不跨扇区，剩余填充字节跳过到下一个逻辑扇区
+            i = (i // 2048 + 1) * 2048
+            continue
+        rec = data[i:i + rl]
+        i += rl
+        nl = rec[32]
+        name = rec[33:33 + nl]
+        if name in (b"\x00", b"\x01"):
+            continue
+        nm = name.decode("ascii", "ignore").split(";")[0].rstrip(".")
+        out.append((nm, int.from_bytes(rec[2:6], "little"),
+                    int.from_bytes(rec[10:14], "little"), bool(rec[25] & 0x02)))
+    return out
+
+
+def _iso_read_small(f, parts, max_bytes=131072):
+    """按路径从 ISO9660 读一个小文本文件（如 EFI/BOOT/grub.cfg），读不到返回 None。"""
+    f.seek(16 * 2048)
+    pvd = f.read(2048)
+    if pvd[1:6] != b"CD001":
+        return None
+    root = pvd[156:156 + 34]
+    cur_lba = int.from_bytes(root[2:6], "little")
+    cur_len = int.from_bytes(root[10:14], "little")
+    for n_part, part in enumerate(parts):
+        is_last = n_part == len(parts) - 1
+        hit = None
+        for nm, lba, size, is_dir in _iso_dir_records(f, cur_lba, cur_len):
+            if nm.lower() == part.lower() and (is_dir != is_last):
+                hit = (lba, size)
+                break
+        if not hit:
+            return None
+        cur_lba, cur_len = hit
+    f.seek(cur_lba * 2048)
+    return f.read(min(cur_len, max_bytes))
+
+
+def parse_grub_menu(text):
+    """解析 EFI GRUB 顶层菜单：返回 {default, target, up, label, default_checks_media}。
+
+    target 是第一个不带 rd.live.check 的非救援项（即真正开始安装、不做光盘自检的项）。
+    up 是从默认项按 ↑ 到 target 需要的次数。解析不了返回 None。
+    """
+    if not text:
+        return None
+    m = re.search(r'set\s+default\s*=\s*"?(\d+)"?', text)
+    default = int(m.group(1)) if m else 0
+    entries = []  # 只收顶层 menuentry；submenu 当作一个不可选项占位
+    i, n = 0, len(text)
+    while i < n:
+        # 只在大括号外、行首匹配菜单项
+        line_start = (i == 0) or text[i - 1] in "\r\n"
+        if line_start:
+            j = i
+            while j < n and text[j] in " \t":
+                j += 1
+            mm = re.match(r"(menuentry|submenu)\s+(['\"])(.*?)\2[^{]*\{", text[j:], re.S)
+            if mm:
+                kind, label = mm.group(1), mm.group(3)
+                body_start = j + mm.end()
+                depth, k = 1, body_start
+                while k < n and depth:
+                    ch = text[k]
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                    k += 1
+                body = text[body_start:k - 1]
+                entries.append({"kind": kind, "label": label, "body": body})
+                i = k
+                continue
+        i += 1
+    if not entries:
+        return None
+    if default >= len(entries):
+        default = 0
+    de = entries[default]
+    default_checks = "rd.live.check" in de["body"].lower()
+    target = None
+    for idx, e in enumerate(entries):
+        low = (e["label"] + " " + e["body"]).lower()
+        if e["kind"] != "menuentry" or "rd.live.check" in low:
+            continue
+        if re.search(r"rescue|troubleshoot|firmware|memory test|boot from", low):
+            continue
+        target = idx
+        break
+    if target is None:
+        target = default if not default_checks else 0
+    up = (default - target) % len(entries)
+    return {"default": default, "target": target, "up": up, "count": len(entries),
+            "label": entries[target]["label"], "default_checks_media": default_checks}
+
+
+_plan_cache = {}
+
+
+def boot_menu_plan(iso_path):
+    """读 ISO 里的 EFI grub.cfg 得出开机键位方案（只读文件头，不挂载不解析整盘）。
+
+    解析不到就返回 None —— 调用方不做键盘注入，安装仍会照常进行（只是多等默认倒计时）。
+    """
+    if not iso_path:
+        return None
+    try:
+        st = os.stat(iso_path)
+    except OSError:
+        return None
+    key = (os.path.normcase(os.path.abspath(iso_path)), st.st_size, int(st.st_mtime))
+    if key in _plan_cache:
+        return _plan_cache[key]
+    plan = None
+    try:
+        with open(iso_path, "rb") as f:
+            for parts in (("EFI", "BOOT", "grub.cfg"),
+                          ("boot", "grub2", "grub.cfg"),
+                          ("boot", "grub", "grub.cfg")):
+                raw = _iso_read_small(f, parts)
+                if raw:
+                    plan = parse_grub_menu(raw.decode("utf-8", "replace"))
+                    if plan:
+                        break
+    except Exception:  # noqa: BLE001
+        plan = None
+    _plan_cache[key] = plan
+    return plan

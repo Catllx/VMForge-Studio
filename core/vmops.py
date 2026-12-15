@@ -835,6 +835,61 @@ def type_text(vmx, text):
     return rc == 0, out.strip()
 
 
+def skip_boot_menu(vmx, plan, timeout=30):
+    """开机后跳过安装盘的 GRUB 菜单等待与光盘自检（Anaconda 系 ISO 通用）。
+
+    这些 ISO 的 GRUB 默认停 60 秒（timeout=60），默认项往往还是
+    "Test this media & install ..."（先整盘校验 10.8GB ISO，多花十几秒）。
+    VMware UEFI 阶段 VNC 分辨率通常 640x480，GRUB 接管并设好图形模式后变成
+    1024x768；借此判断菜单已出现，再用 VNC 键盘按 ↑（按需）选中 Install 项回车。
+    即使这里失败也不影响安装，只是多等默认的 60 秒。
+    """
+    from . import rfb
+
+    info = vnc_info(vmx)
+    if not info.get("enabled") or not info.get("port"):
+        return False, "未开启实时画面"
+    pw = info.get("password") or env.settings().get("vncPassword") or "vmconsole"
+    port = int(info["port"])
+    t0 = time.time()
+    cli = None
+    first_w = None
+    while time.time() - t0 < timeout:
+        try:
+            c = rfb.VncClient(port, pw, host="127.0.0.1", timeout=3.0)
+        except Exception:  # noqa: BLE001
+            time.sleep(0.15)
+            continue
+        if first_w is None:
+            first_w = c.width
+        # 分辨率变成 GRUB 的图形模式，或已经等够 8 秒（菜单肯定已出现）就发键
+        if (first_w and c.width != first_w and c.width >= 640) or time.time() - t0 >= 8.0:
+            cli = c
+            break
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.15)
+    if cli is None:
+        return False, "%d 秒内未连上 VNC 画面" % timeout
+    try:
+        time.sleep(0.15)
+        for _ in range(max(0, int(plan.get("up") or 0))):
+            cli.tap(0xFF52)      # ↑
+            time.sleep(0.15)
+        cli.tap(0xFF0D)          # Enter
+        time.sleep(0.1)
+    except Exception as e:  # noqa: BLE001
+        return False, "按键发送失败: %s" % e
+    finally:
+        try:
+            cli.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return True, plan.get("label") or "Install"
+
+
 def open_console(vmx):
     if not env.VMWARE_UI:
         return False, "未找到 vmware.exe"
@@ -987,13 +1042,14 @@ def guest_exec(vmx, cmd, user=None, password=None, timeout=120, capture=True):
             vmrun(auth + ["deleteFileInGuest", vmx, remote], timeout=30)
         return rc == 0, text
 
-    # Linux / 其他类 Unix：脚本文件方式
+    # Linux / 其他类 Unix：脚本文件方式（脚本末尾自删，少一次 vmrun 调用）
     remote_sh = "/tmp/.vmconsole_%s.sh" % tag
     remote_log = "/tmp/.vmconsole_%s.out" % tag
     script = (
         "#!/bin/sh\n"
         "(\n%s\n) > %s 2>&1\n"
-        "echo \"RC=$?\" >> %s\n" % (cmd, remote_log, remote_log)
+        "echo \"RC=$?\" >> %s\n"
+        "rm -f \"$0\" 2>/dev/null\n" % (cmd, remote_log, remote_log)
     )
     try:
         os.makedirs(env.SHOT_DIR, exist_ok=True)
@@ -1020,7 +1076,6 @@ def guest_exec(vmx, cmd, user=None, password=None, timeout=120, capture=True):
         finally:
             _unlink(local_out)
         vmrun(auth + ["deleteFileInGuest", vmx, remote_log], timeout=30)
-    vmrun(auth + ["deleteFileInGuest", vmx, remote_sh], timeout=30)
     _unlink(local_sh)
 
     m = re.search(r"RC=(\d+)\s*$", text)
@@ -1044,18 +1099,98 @@ def _sh_quote(s):
 def _run_steps(vmx, steps, user, password, timeout=120):
     """按步骤执行，任一步失败立即停止并回报具体是哪一步。
 
-    比把多条命令用 && 串成一条更可靠：出问题时能明确知道卡在哪一步，
-    也不会因为某条命令的退出码把整串判断成失败。
+    以前每个步骤都单独 guest_exec 一次（每步 5 次 vmrun 往返：查 Tools、传脚本、
+    执行、取输出、删文件），4~5 步就是 20+ 次，一批 6 台要一分多钟。这里把全部
+    步骤合并成**一个**脚本一次上传执行，再取回带步骤标记的合并输出：
+    每台只需 1 次 Tools 检查 + 1 次上传 + 1 次执行 + 1 次取回 + 1 次删日志。
     """
-    log = []
+    import base64
+    import uuid
+
+    user = user or env.settings().get("guestUser")
+    password = password or env.settings().get("guestPassword")
+    if check_tools(vmx) == "not_installed":
+        return False, ("系统内执行通道没起来，这个操作暂时做不了。"
+                       "需要的话在虚拟机里装一次 open-vm-tools 再点一次按钮：\n"
+                       "  dnf/yum install -y open-vm-tools && systemctl enable --now vmtoolsd\n"
+                       "  apt install -y open-vm-tools && systemctl enable --now open-vm-tools")
+    if "win" in (read_vmx(vmx).get("guestOS") or "").lower():
+        # Windows 仍走单步通道（步骤命令是 sh，本来也不适用）
+        log = []
+        for label, cmd in steps:
+            ok, out = guest_exec(vmx, cmd, user, password, timeout=timeout)
+            if not ok:
+                log.append("%s：失败 %s" % (label, (out or "").strip()))
+                return False, "\n".join(log)
+            log.append("%s：OK" % label)
+        return True, "\n".join(log)
+
+    tag = uuid.uuid4().hex[:8]
+    remote_sh = "/tmp/.vmconsole_%s.sh" % tag
+    remote_log = "/tmp/.vmconsole_%s.out" % tag
+    local_sh = os.path.join(env.DATA_DIR, "shots", "guest_%s.sh" % tag)
+    local_out = os.path.join(env.DATA_DIR, "shots", "guest_%s.txt" % tag)
+
+    calls = []
     for label, cmd in steps:
-        ok, out = guest_exec(vmx, cmd, user, password, timeout=timeout)
-        out = (out or "").strip()
-        if not ok:
-            log.append("%s：失败 %s" % (label, out))
-            return False, "\n".join(log)
-        log.append("%s：OK" % label)
-    return True, "\n".join(log)
+        b64 = base64.b64encode(str(cmd).encode("utf-8")).decode("ascii")
+        calls.append("  run_step %s %s" % (_sh_quote(label), _sh_quote(b64)))
+    script = (
+        "#!/bin/sh\n"
+        "OUT=%s\n"
+        "run_step() {\n"
+        "  _label=\"$1\"\n"
+        "  echo \"===step $_label\"\n"
+        "  echo \"$2\" | base64 -d | sh 2>&1\n"
+        "  _rc=$?\n"
+        "  if [ $_rc -ne 0 ]; then echo \"__FAIL__ $_label rc=$_rc\"; return $_rc; fi\n"
+        "  echo \"__OK__ $_label\"\n"
+        "  return 0\n"
+        "}\n"
+        "{\n%s\n} > \"$OUT\" 2>&1 || echo \"__RC__=$?\" >> \"$OUT\"\n"
+        "rm -f \"$0\" 2>/dev/null\n"
+        "exit 0\n"
+    ) % (remote_log, " &&\n".join(calls) if calls else "  true")
+
+    os.makedirs(env.SHOT_DIR, exist_ok=True)
+    with open(local_sh, "w", encoding="utf-8", newline="\n") as f:
+        f.write(script)
+    auth = ["-gu", user, "-gp", password]
+
+    rc_up, out_up = vmrun(auth + ["copyFileFromHostToGuest", vmx, local_sh, remote_sh], timeout=60)
+    if rc_up != 0:
+        _unlink(local_sh)
+        return False, "无法把脚本写入 guest（检查 VMware Tools）：" + (out_up or "").strip()
+    rc, out = vmrun(auth + ["runProgramInGuest", vmx, "/bin/sh", remote_sh], timeout=timeout)
+    rc2, _ = vmrun(auth + ["copyFileFromGuestToHost", vmx, remote_log, local_out], timeout=60)
+    text = ""
+    if rc2 == 0 and os.path.isfile(local_out):
+        try:
+            with open(local_out, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read().strip()
+        finally:
+            _unlink(local_out)
+        vmrun(auth + ["deleteFileInGuest", vmx, remote_log], timeout=30)
+    _unlink(local_sh)
+
+    if "__OK__" not in text and "__FAIL__" not in text:
+        # 连步骤标记都没有：脚本可能没跑起来（Tools 未就绪 / 权限 / 登录失败）
+        return False, (text or out or "").strip()[:500] or "guest 执行失败（无输出）"
+
+    ok_lines = []
+    for lb, _c in steps:
+        if ("__OK__ " + lb) in text:
+            ok_lines.append("%s：OK" % lb)
+            continue
+        m = re.search(r"__FAIL__ " + re.escape(lb) + r" rc=(\d+)", text)
+        start = text.find("===step " + lb)
+        end = text.find("__FAIL__ " + lb)
+        detail = ""
+        if start >= 0:
+            detail = text[start + len("===step " + lb):end if end > start else len(text)].strip()
+        rc_txt = ("rc=" + m.group(1)) if m else "无步骤标记"
+        return False, "\n".join(ok_lines + ["%s：失败 %s" % (lb, detail[:500] or rc_txt)])
+    return True, "\n".join(ok_lines)
 
 
 def grant_root_login(vmx, root_password, user=None, password=None):
