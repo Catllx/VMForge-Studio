@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMForge Studio · 本地虚拟化管理平台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235b8cff'/%3E%3Cstop offset='1' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M8 11.5l8 10 8-10' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/i18n.js" defer></script>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5l8 10 8-10"/></svg>
+    </div>
+    <div>VMForge Studio
+      <small id="wsPath">正在检测 VMware Workstation…</small>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><span class="dot"></span>运行 <b id="stRun">0</b></div>
+    <div class="stat"><span class="dot off"></span>关机 <b id="stOff">0</b></div>
+    <div class="stat"><span class="dot sus"></span>挂起 <b id="stSus">0</b></div>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="btnJobs" title="任务中心：查看进行中和历史任务">任务 <span class="pill hidden" id="jobBadge">0</span></button>
+  <button class="btn ghost" id="btnTheme" title="切换亮/暗模式">◐ 主题</button>
+  <button class="btn ghost" id="btnLang" title="Switch to English">EN</button>
+  <button class="btn ghost" id="btnHelp" title="使用说明">? 说明</button>
+  <button class="btn ghost" id="btnScan" title="扫描磁盘上已有的虚拟机（含你手动装的）">扫描</button>
+  <button class="btn ghost" id="btnSettings" title="设置">设置</button>
+  <button class="btn" id="btnRefresh" title="刷新">刷新</button>
+  <button class="btn primary" id="btnCreate">+ 新建虚拟机</button>
+  <div class="usermenu" id="userMenu">
+    <button class="btn ghost" id="btnUser"><span class="avatar">A</span><span id="userName">admin</span></button>
+    <div class="um-pop" id="umPop">
+      <button id="umPwd">修改密码</button>
+      <button id="umLogout">退出登录</button>
+    </div>
+  </div>
+</div>
+
+<div class="banner hidden" id="banner">
+  <span id="bannerText"></span>
+  <button class="btn sm" id="bannerAction">重试</button>
+  <button class="btn sm ghost" id="bannerClose">忽略</button>
+</div>
+
+<div class="toolbar">
+  <div class="search">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="search" placeholder="搜索名称 / IP / 备注">
+  </div>
+  <div class="seg" id="filterSeg">
+    <button data-f="all" class="on">全部</button>
+    <button data-f="running">运行中</button>
+    <button data-f="off">已关机</button>
+    <button data-f="suspended">已挂起</button>
+  </div>
+  <div class="divider"></div>
+  <button class="btn green" data-batch="on">开机</button>
+  <button class="btn amber" data-batch="off">关机</button>
+  <button class="btn" data-batch="reset">重启</button>
+  <button class="btn" data-batch="suspend">挂起</button>
+  <button class="btn danger" data-batch="forceoff">强制关机</button>
+  <div class="divider"></div>
+  <button class="btn" data-batch="snapshot">一键快照</button>
+  <button class="btn" data-batch="ip">读取 IP</button>
+  <button class="btn" data-batch="exec">执行命令</button>
+  <button class="btn" data-batch="adduser">建普通用户</button>
+  <button class="btn" data-batch="sudo">授予 sudo</button>
+  <button class="btn" data-batch="root">一键提权</button>
+  <button class="btn danger" data-batch="delete">删除</button>
+  <div class="spacer"></div>
+  <div class="selcount">已选 <b id="selCount">0</b> 台</div>
+</div>
+
+<div class="wrap">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:34px"><input type="checkbox" id="chkAll"></th>
+        <th style="width:220px">名称 / 主机名</th>
+        <th style="width:96px">状态</th>
+        <th style="width:230px">配置</th>
+        <th style="width:90px">网络</th>
+        <th style="width:150px">IP 地址</th>
+        <th>备注</th>
+        <th style="width:130px"></th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div class="empty hidden" id="empty">
+    <div class="emptyicon">◇</div>
+    <h3>还没有虚拟机</h3>
+    <div class="steps">
+      <div class="step"><b>1</b><span>点右上角「+ 新建虚拟机」</span></div>
+      <div class="step"><b>2</b><span>选镜像、填数量与 IP 段</span></div>
+      <div class="step"><b>3</b><span>自动装机，完成后按 IP 直连</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 新建向导 ============ -->
+<div class="modal" id="createModal">
+  <div class="modal-head">
+    <div>
+      <h2>新建虚拟机</h2>
+      <div class="sub">选镜像 → 定规格 → 分配 IP → 自动安装，全程无需打开 Workstation 窗口</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="createModal">✕</button>
+  </div>
+  <div class="modal-body">
+
+    <div class="section">
+      <h3><span class="num">1</span>系统镜像</h3>
+      <div class="grid g2">
+        <div class="field span2">
+          <select id="fIso"></select>
+          <div class="tip" id="isoTip">选择 ISO 后自动识别发行版</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3><span class="num">2</span>创建数量与命名</h3>
+      <div class="grid g3">
+        <div class="field"><label>数量</label><input type="number" id="fCount" value="1" min="1" max="50"></div>
+        <div class="field span2"><label>主机名（= 虚拟机名 = 文件夹名）</label>
+          <input type="text" id="fHost" placeholder="例如 web、db01；留空自动命名 virtual-20260101">
+        </div>
+      </div>
+      <div class="tip" style="margin-top:7px">多台时自动加序号：web-1、web-2…；同名目录已存在会自动追加 -2 后缀。存放位置：<span class="mono" id="rootTip"></span></div>
+    </div>
+
+    <div class="section">
+      <h3><span class="num">3</span>规格与 IP</h3>
+      <div class="grid">
+        <div class="field"><label>CPU 核心</label><input type="number" id="fCpu" value="2" min="1" max="32"></div>
+        <div class="field"><label>内存 (MB)</label><input type="number" id="fMem" value="4096" step="512" min="512"></div>
+        <div class="field"><label>磁盘 (GB)</label><input type="number" id="fDisk" value="50" min="5" max="2000"></div>
+        <div class="field span2"><label>IP 段（按顺序自动分配固定 IP，留空从 .10 起）</label>
+          <input type="text" id="fIpRange" placeholder="留空自动分配；或按上方网段填完整 IP 段">
+        </div>
+      </div>
+      <div class="tip" style="margin-top:7px" id="netTip"></div>
+    </div>
+
+    <details class="adv">
+      <summary>高级选项（已按常用值填好，一般不用改）</summary>
+      <div>
+        <div class="grid">
+          <div class="field"><label>普通用户</label><input type="text" id="fUser" value="labadmin"></div>
+          <div class="field"><label>用户密码</label><input type="text" id="fPwd" value="qwe123R!"></div>
+          <div class="field"><label>root 密码（提权后生效）</label><input type="text" id="fRootPwd" value="qwer123R!"></div>
+          <div class="field"><label>磁盘类型</label>
+            <select id="fDiskType"><option value="thin">精简置备（快）</option><option value="prealloc">预分配（稳）</option></select>
+          </div>
+          <div class="field"><label>DNS（逗号分隔）</label><input type="text" id="fDns" value="223.5.5.5,114.114.114.114"></div>
+          <div class="field"><label>时区</label>
+            <select id="fTz">
+              <option value="Asia/Shanghai" selected>Asia/Shanghai（中国标准时间）</option>
+              <option value="Asia/Hong_Kong">Asia/Hong_Kong（中国香港）</option>
+              <option value="Asia/Taipei">Asia/Taipei（中国台北）</option>
+              <option value="Asia/Tokyo">Asia/Tokyo（日本）</option>
+              <option value="Asia/Seoul">Asia/Seoul（韩国）</option>
+              <option value="Asia/Singapore">Asia/Singapore（新加坡）</option>
+              <option value="Asia/Bangkok">Asia/Bangkok（曼谷）</option>
+              <option value="Etc/UTC">Etc/UTC（协调世界时）</option>
+              <option value="Europe/London">Europe/London（伦敦）</option>
+              <option value="Europe/Berlin">Europe/Berlin（柏林）</option>
+              <option value="America/New_York">America/New_York（纽约）</option>
+              <option value="America/Los_Angeles">America/Los_Angeles（洛杉矶）</option>
+            </select>
+          </div>
+          <div class="field"><label>开机并发数</label><input type="number" id="fConc" value="3" min="1" max="10"></div>
+          <div class="field"><label>安装超时（分钟）</label><input type="number" id="fTimeout" value="40" min="10" max="120"></div>
+        </div>
+        <div class="grid g3" style="margin-top:12px">
+          <label class="switch"><input type="checkbox" id="fAuto" checked><span class="track"></span>无人值守自动安装</label>
+          <label class="switch"><input type="checkbox" id="fWait" checked><span class="track"></span>等装完回填 IP 并记录耗时</label>
+          <label class="switch"><input type="checkbox" id="fTools"><span class="track"></span>安装 open-vm-tools（可选）</label>
+        </div>
+        <div class="grid g3" style="margin-top:12px">
+          <label class="switch"><input type="checkbox" id="fSnap"><span class="track"></span>建基线快照</label>
+        </div>
+        <div class="tip" style="margin-top:8px">
+          无人值守默认开（Windows / 个别不支持的镜像会自动退回手动安装）；基线快照默认关——
+          <b>有快照时 VMware 不允许加盘和扩容</b>，需要打快照再勾。
+        </div>
+      </div>
+    </details>
+
+    <div class="section">
+      <h3><span class="num">4</span>创建后</h3>
+      <label class="switch"><input type="checkbox" id="fPower" checked><span class="track"></span>创建完成后立即开机并自动安装</label>
+    </div>
+
+    <div class="section">
+      <h3>规划预览</h3>
+      <div class="preview" id="preview">—</div>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint" id="createHint"></div>
+    <button class="btn" data-close="createModal">取消</button>
+    <button class="btn primary" id="btnDoCreate">开始创建</button>
+  </div>
+</div>
+
+<!-- ============ 建用户 / 授予 sudo ============ -->
+<div class="modal" id="userModal" style="width:520px">
+  <div class="modal-head">
+    <div>
+      <h2 id="userTitle">批量建普通用户</h2>
+      <div class="sub muted" id="userSub"></div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="userModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="grid">
+      <div class="field"><label>用户名</label><input type="text" id="uName" value="test"></div>
+      <div class="field" id="uPwdWrap"><label>密码</label><input type="text" id="uPwd" value="qwe123"></div>
+    </div>
+    <div class="tip" style="margin-top:10px" id="uTip"></div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint" id="uHint"></div>
+    <button class="btn" data-close="userModal">取消</button>
+    <button class="btn primary" id="btnDoUser">确定</button>
+  </div>
+</div>
+
+<!-- ============ 详情抽屉 ============ -->
+<div class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div>
+      <h2 id="dName">—</h2>
+      <div class="sub muted mono" id="dPath" style="font-size:11px"></div>
+    </div>
+    <div class="spacer"></div>
+    <span id="dState"></span>
+    <button class="btn ghost icon" id="dClose">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div class="actiongrid">
+      <button class="btn sm" id="dPower">开机 / 关机</button>
+      <button class="btn sm" id="dReset">重启</button>
+      <button class="btn sm" id="dSuspend">挂起</button>
+      <button class="btn sm" id="dConsole">打开 Workstation 窗口</button>
+      <button class="btn sm" id="dFolder">打开目录</button>
+      <button class="btn sm" id="dRename">重命名</button>
+      <button class="btn sm" id="dClone">克隆</button>
+      <button class="btn sm" id="dSnapNow">立即快照</button>
+      <button class="btn sm" id="dGetIp">读取 IP</button>
+      <button class="btn sm" id="dUser">建普通用户</button>
+      <button class="btn sm" id="dSudo">授予 sudo</button>
+      <button class="btn sm" id="dRoot">一键提权 root</button>
+    </div>
+
+    <dl class="kv" id="dKv"></dl>
+
+    <div class="section">
+      <h3 class="sec-head">浏览器实时画面（noVNC）
+        <button class="btn sm ghost" id="dVncShot" title="保存当前画面为图片">保存当前画面</button>
+        <button class="btn sm ghost" id="dFull" title="全屏（Esc 退出）">全屏</button>
+      </h3>
+      <div class="vnc-tip vnc-intro">经 noVNC 直连 Workstation 原生 VNC，鼠标键盘可直接操作；非静态截图。</div>
+      <div class="screen vnc" id="dScreen">
+        <div id="vncStage" class="vnc-stage"></div>
+        <div class="vnc-mask" id="vncMask">
+          <div class="ph" id="vncHint">开机后自动连接实时画面</div>
+          <button class="btn sm" id="vncConnect">连接</button>
+        </div>
+      </div>
+      <div class="vnc-tip" id="vncState">未连接</div>
+      <div class="typebox">
+        <input type="text" id="dType" placeholder="向虚拟机键盘输入文本，\n 表示回车">
+        <button class="btn sm" id="dSend">发送</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>硬件配置（需关机）</h3>
+      <div class="grid g3">
+        <div class="field"><label>CPU 核心</label><input type="number" id="dCpu" min="1" max="32"></div>
+        <div class="field"><label>内存 (MB)</label><input type="number" id="dMem" step="512"></div>
+        <div class="field"><label>网络模式</label>
+          <select id="dNet"><option value="nat">NAT</option><option value="hostonly">仅主机</option><option value="bridged">桥接</option></select>
+        </div>
+        <div class="field span2"><label>挂载 ISO（留空卸载）</label><input type="text" id="dIso"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" id="dSaveHw">保存配置</button></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>磁盘</h3>
+      <div class="snaplist" id="dDisks"></div>
+      <div class="grid g3" style="margin-top:9px">
+        <div class="field"><label>新增一块磁盘 (GB)</label><input type="number" id="dNewDisk" value="100" min="1"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" id="dAddDisk">新增磁盘</button></div>
+        <div class="field"><label>&nbsp;</label><span class="tip" id="dDiskTip" style="padding-top:8px"></span></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>网络与 IP</h3>
+      <div class="grid g2">
+        <div class="field"><label>固定 IP（写入 DHCP 绑定）</label><input type="text" id="dIp" placeholder="留空或填完整 IP"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" id="dSaveIp">绑定 IP</button></div>
+      </div>
+      <div class="grid g2" style="margin-top:9px">
+        <div class="field span2"><label>备注</label><input type="text" id="dNote" placeholder="用途说明，例如 MySQL 主库"></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>快照</h3>
+      <div class="snapitem" style="margin-bottom:8px">
+        <input type="text" id="dSnapName" placeholder="快照名称（留空自动生成）">
+        <button class="btn sm" id="dSnapAdd">创建</button>
+      </div>
+      <div class="snaplist" id="dSnaps"></div>
+    </div>
+
+    <div class="section">
+      <h3>危险操作</h3>
+      <div><button class="btn danger" id="dDelete">删除这台虚拟机（移入回收站）</button></div>
+    </div>
+  </div>
+</div>
+
+
+<div class="modal narrow" id="scanModal">
+  <div class="modal-head">
+    <div><h2>扫描已有虚拟机</h2><div class="sub">找出磁盘上手动安装、或用 Workstation 建的虚拟机</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="scanModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="section">
+      <h3>扫描目录</h3>
+      <div class="field"><label>每行一个目录；留空则自动扫各磁盘根目录（最多 3 层）</label>
+        <textarea id="scanDirs" rows="3" placeholder="D://Virtual Machine&#10;E://VMs"></textarea></div>
+      <div class="grid g3">
+        <div class="field"><label>扫描层数</label><input type="number" id="scanDepth" value="3" min="1" max="6"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" id="scanGo">开始扫描</button></div>
+      </div>
+    </div>
+    <div class="section">
+      <h3>结果</h3>
+      <div class="snaplist" id="scanList"><div class="hint">还没扫描</div></div>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint" id="scanHint">扫描到后点「全部加入」，以后就在列表里常驻了</div>
+    <button class="btn" data-close="scanModal">关闭</button>
+    <button class="btn primary" id="scanAdopt" disabled>全部加入</button>
+  </div>
+</div>
+
+<!-- ============ 设置 ============ -->
+<div class="modal narrow" id="settingsModal">
+  <div class="modal-head">
+    <div><h2>设置</h2><div class="sub">修改后立即生效</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="settingsModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="section">
+      <h3>VMware 安装目录</h3>
+      <div class="field"><label>留空自动探测（注册表 / 各盘常见路径）。换机器后如果提示“未找到 VMware”，把含 vmrun.exe 的目录填这里</label>
+        <input type="text" id="sWsDir" placeholder="例如 D:\Program Files\VMware\VMware Workstation"></div>
+    </div>
+    <div class="section">
+      <h3>虚拟机存放目录</h3>
+      <div class="field"><label>每行一个目录，新建的虚拟机会放在第一个目录下</label>
+        <textarea id="sVmRoots" rows="3"></textarea></div>
+    </div>
+    <div class="section">
+      <h3>ISO 镜像目录</h3>
+      <div class="field"><label>每行一个目录，会自动扫描其中的 .iso 文件</label>
+        <textarea id="sIsoDirs" rows="3"></textarea></div>
+    </div>
+    <div class="section">
+      <h3>默认账号与端口</h3>
+      <div class="grid g3">
+        <div class="field"><label>默认用户</label><input type="text" id="sUser"></div>
+        <div class="field"><label>默认密码</label><input type="text" id="sPwd"></div>
+        <div class="field"><label>管理端口</label><input type="number" id="sPort"></div>
+      </div>
+    </div>
+    <div class="section">
+      <h3>环境自检</h3>
+      <div class="field"><label>检查 VMware 命令行工具是否可用（创建虚拟机失败时先点这里）</label>
+        <button class="btn ghost" id="sDiag">运行自检</button></div>
+      <pre class="diag" id="sDiagOut" hidden></pre>
+    </div>
+    <div class="section">
+      <h3>环境维护</h3>
+      <div class="field"><label>清理历史任务，或把环境恢复成「零虚拟机、零历史任务」的干净状态（会先列出影响清单并二次确认）</label>
+        <button class="btn ghost" id="sOpenReset">打开一键重置…</button></div>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint">VMware 工具链：<span id="sTools" class="mono"></span></div>
+    <button class="btn" data-close="settingsModal">取消</button>
+    <button class="btn primary" id="sSave">保存</button>
+  </div>
+</div>
+
+<!-- ============ 说明 ============ -->
+<div class="modal" id="helpModal">
+  <div class="modal-head">
+    <div><h2>怎么用</h2><div class="sub">三步上手</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="helpModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="section">
+      <h3>1. 批量创建</h3>
+      <p class="p">点「+ 新建虚拟机」→ 选 ISO → 填数量、主机名、IP 段（如 <span class="mono">x.x.x.100-110</span>）。
+        勾选「启用无人值守自动安装」后，系统会自动装完并配好静态 IP，无需打开 Workstation 窗口。</p>
+    </div>
+    <div class="section">
+      <h3>2. 日常批量操作</h3>
+      <p class="p">列表左侧勾选多台 → 顶部按钮批量开机 / 关机 / 重启 / 挂起 / 一键快照 / 删除。
+        点任意一行打开右侧详情，可改 CPU、内存、磁盘（扩容/加盘/移除）、快照（创建/恢复/删除）、克隆。</p>
+    </div>
+    <div class="section">
+      <h3>3. 规则说明（与 VMware 一致）</h3>
+      <ul class="p">
+        <li>改硬件配置、加盘、扩容、整理磁盘都需要虚拟机关机。</li>
+        <li>存在快照时，VMware 不允许加盘/扩容/移除磁盘；先删快照再操作。</li>
+        <li>「固定 IP」通过 DHCP 绑定（MAC↔IP）+ 安装时写入静态地址，双保险；网络固定 vmnet8(NAT)、UEFI 固件。</li>
+        <li>「建普通用户」= 在选中的（已开机、同一系统）虚拟机里批量建一个普通用户，默认没有 sudo。</li>
+        <li>「授予 sudo」= 给上一步建的普通用户批量写免密 sudo（sudoers.d），之后 sudo 不用输密码。</li>
+        <li>「一键提权 root」= 解锁 root 密码登录；labadmin 本身已带免密 sudo，工具的 guest 操作都靠它。</li>
+        <li>无人值守支持：Rocky / AlmaLinux / openEuler / 麒麟（Anaconda kickstart）、Ubuntu（autoinstall）；
+          Debian preseed 与 Windows 需在启动菜单手动确认。</li>
+      </ul>
+    </div>
+    <div class="section">
+      <h3>常用账号</h3>
+      <p class="p">默认用户 <span class="mono">labadmin / qwe123R!</span>（免密 sudo，装机和工具操作都用它）；root 默认关闭，点「一键提权 root」后密码为 <span class="mono">qwer123R!</span>。测试用的普通用户建议用「建普通用户」批量创建（默认 <span class="mono">test / qwe123</span>，可改）。</p>
+    </div>
+  </div>
+  <div class="modal-foot"><div class="hint"></div><button class="btn primary" data-close="helpModal">知道了</button></div>
+</div>
+
+<!-- ============ 任务中心 ============ -->
+<div class="modal" id="jobsModal" style="width:1080px">
+  <div class="modal-head">
+    <div><h2>任务中心</h2><div class="sub">进行中与历史的批量任务，点击查看每台虚拟机的执行步骤和日志</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="jobsModal">✕</button>
+  </div>
+  <div class="modal-body" style="padding-top:12px">
+    <div class="joblayout">
+      <div class="joblist" id="jobsList"><div class="hint">加载中…</div></div>
+      <div class="jobdetail" id="jobDetail">
+        <div class="hint" style="padding:30px;text-align:center">选择左侧任务查看详情</div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint" id="jobsHint">任务记录保存在本地，重启后仍可查看；任务标题、阶段与日志为运行数据，保持原文</div>
+    <button class="btn ghost" id="jobsClear" title="清理已完成 / 失败 / 中断的任务记录，执行中的任务会保留">清理历史任务</button>
+    <button class="btn ghost" id="btnOpenReset" title="查看影响清单并重置环境">一键重置环境</button>
+    <button class="btn" data-close="jobsModal">关闭</button>
+  </div>
+</div>
+
+<!-- ============ 一键重置环境 ============ -->
+<div class="modal narrow" id="resetModal" style="width:600px">
+  <div class="modal-head">
+    <div><h2>一键重置环境</h2><div class="sub">先列清单，再二次确认；只清理本平台产生的数据</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="resetModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="section">
+      <h3>重置级别</h3>
+      <div class="field">
+        <label class="rline"><input type="radio" name="resetLevel" value="clean" checked> 干净可用环境（推荐）：删除全部虚拟机 + 清空任务与运行数据</label>
+        <label class="rline"><input type="radio" name="resetLevel" value="history"> 只清历史：保留虚拟机，仅清任务 / 报告 / 缓存</label>
+      </div>
+    </div>
+    <div class="section">
+      <h3>将受影响的对象</h3>
+      <div class="rp" id="resetPreview"><span class="muted">正在读取影响清单…</span></div>
+    </div>
+    <div class="section">
+      <h3>不可撤销选项</h3>
+      <label class="rline"><input type="checkbox" id="resetEmptyRecycle"> 同时清空回收站（删除的虚拟机将无法还原）</label>
+    </div>
+    <div class="section">
+      <label class="rline"><input type="checkbox" id="resetAck"> 我已了解以上影响，并已备份需要保留的数据</label>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint" id="resetHint">设置、登录账号与当前会话会保留</div>
+    <button class="btn" data-close="resetModal">取消</button>
+    <button class="btn danger" id="resetGo" disabled>确认重置</button>
+  </div>
+</div>
+
+<!-- ============ 修改密码 ============ -->
+<div class="modal" id="pwdModal" style="width:420px">
+  <div class="modal-head">
+    <div><h2>修改登录密码</h2><div class="sub muted" id="pwdSub">admin</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="pwdModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="field" style="margin-bottom:12px"><label>当前密码</label><input type="password" id="pwdOld" autocomplete="current-password"></div>
+    <div class="field" style="margin-bottom:12px"><label>新密码（至少 6 位）</label><input type="password" id="pwdNew" autocomplete="new-password"></div>
+    <div class="field"><label>确认新密码</label><input type="password" id="pwdNew2" autocomplete="new-password"></div>
+    <div class="tip" style="margin-top:10px" id="pwdTip">修改后需要重新登录。</div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint"></div>
+    <button class="btn" data-close="pwdModal">取消</button>
+    <button class="btn primary" id="btnPwdSave">保存</button>
+  </div>
+</div>
+
+<!-- ============ 首次配置向导 ============ -->
+<div class="modal" id="setupModal" style="width:640px">
+  <div class="modal-head">
+    <div><h2>首次运行配置</h2><div class="sub">确认环境路径；这台电脑已有的配置会自动带出来</div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="setupModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="section">
+      <h3>VMware Workstation 安装目录</h3>
+      <div class="field">
+        <input type="text" id="setupWs" placeholder="自动探测失败时，填写含 vmrun.exe 的目录">
+        <div class="tip" id="setupWsTip"></div>
+      </div>
+    </div>
+    <div class="section">
+      <h3>虚拟机存放目录</h3>
+      <div class="field"><label>每行一个目录，新建的虚拟机放在第一个目录下</label>
+        <textarea id="setupRoots" rows="2"></textarea></div>
+    </div>
+    <div class="section">
+      <h3>ISO 镜像目录</h3>
+      <div class="field"><label>每行一个目录，会自动扫描其中（最多两层）的 .iso 文件</label>
+        <textarea id="setupIsos" rows="2"></textarea></div>
+    </div>
+    <div class="section">
+      <h3>环境检查</h3>
+      <div class="diag" id="setupHealth" style="margin-top:0;min-height:44px">—</div>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint">这些路径保存在 data/settings.json，迁移到其他电脑后在这里重新指定即可</div>
+    <button class="btn" id="setupRedetect" title="重新自动探测">重新探测</button>
+    <button class="btn primary" id="btnSetupSave">保存并进入</button>
+  </div>
+</div>
+
+<!-- ============ 克隆向导 ============ -->
+<div class="modal" id="cloneModal" style="width:640px">
+  <div class="modal-head">
+    <div><h2>克隆虚拟机</h2><div class="sub" id="cloneSub"></div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" data-close="cloneModal">✕</button>
+  </div>
+  <div class="modal-body">
+    <div class="section">
+      <h3><span class="num">1</span>克隆方式与数量</h3>
+      <div class="grid g3">
+        <div class="field"><label>副本数量</label><input type="number" id="cCount" value="1" min="1" max="20"></div>
+        <div class="field"><label>名称前缀（单台=原名）</label><input type="text" id="cPrefix"></div>
+        <div class="field"><label>起始序号</label><input type="number" id="cStart" value="1" min="1"></div>
+      </div>
+      <div class="tip" style="margin-top:8px">完整克隆（Full Clone）：复制独立虚拟磁盘，不依赖母机；不提供链接克隆。</div>
+    </div>
+    <div class="section">
+      <h3><span class="num">2</span>存放与网络</h3>
+      <div class="grid">
+        <div class="field span4"><label>目标目录（留空用默认虚拟机目录）</label><input type="text" id="cDir" placeholder=""></div>
+        <div class="field span4"><label>新 IP 段（可选：留空 = DHCP；填了会同时写 DHCP 绑定和系统内静态 IP）</label>
+          <input type="text" id="cIpRange" placeholder="留空自动分配；或填完整 IP 段"></div>
+      </div>
+    </div>
+    <div class="section">
+      <h3><span class="num">3</span>克隆后处理</h3>
+      <div class="grid g2">
+        <label class="switch"><input type="checkbox" id="cIdentity" checked><span class="track"></span>首次启动初始化系统身份（hostname / machine-id / SSH Host Keys / 网络）</label>
+        <label class="switch"><input type="checkbox" id="cPower" checked><span class="track"></span>克隆完成后立即开机</label>
+      </div>
+      <div class="tip" style="margin-top:8px">
+        身份初始化通过挂载 VMFIDENT 身份介质在首次启动时自动完成；文件系统 UUID / PARTUUID / LVM UUID 只做检查不改动，避免破坏启动。
+        需要母机系统里装有初始化组件（由本工具的无人值守安装自动注入）。
+      </div>
+    </div>
+    <div class="preview" id="cPreview">—</div>
+  </div>
+  <div class="modal-foot">
+    <div class="hint" id="cHint"></div>
+    <button class="btn" data-close="cloneModal">取消</button>
+    <button class="btn primary" id="btnDoClone">开始克隆</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+
+<div class="jobpanel" id="jobPanel">
+  <div class="job-head">
+    <span class="t" id="jobTitle">任务</span>
+    <span class="muted" id="jobPct" style="font-size:11px"></span>
+    <div class="spacer"></div>
+    <button class="btn ghost sm" id="jobMin">收起</button>
+  </div>
+  <div class="progress"><i id="jobBar"></i></div>
+  <div class="job-body" id="jobBody"></div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<div class="lightbox" id="lightbox">
+  <div class="lb-bar">
+    <span class="lb-name" id="lbName">浏览器实时画面（noVNC）</span>
+    <span class="lb-tip">Esc 退出 · 双击画面切换 1:1 / 适应窗口 · noVNC 实时画面流</span>
+    <div class="spacer"></div>
+    <button class="btn sm ghost" id="lbZoom">1:1</button>
+    <button class="btn sm" id="lbClose">关闭</button>
+  </div>
+  <div class="lb-stage vnc" id="lbStage"><div class="ph">等待画面…</div></div>
+  <div class="lb-foot">
+    <input type="text" id="lbType" placeholder="向虚拟机键盘发送文本，\n 表示回车，多个用空格分隔">
+    <button class="btn sm" id="lbSend">发送</button>
+    <span class="lb-tip">发完看画面有没有反应</span>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

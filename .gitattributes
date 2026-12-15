@@ -1,0 +1,32 @@
+# 默认让 Git 自动识别文本与二进制，并统一仓库内文本为 LF。
+# Let Git auto-detect text vs binary, and normalise committed text to LF.
+* text=auto
+
+# 源码 / 文档：仓库内统一 LF（Windows 检出时按需转换）
+*.py    text eol=lf
+*.js    text eol=lf
+*.html  text eol=lf
+*.css   text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.txt   text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+
+# Windows 批处理必须保持 CRLF，否则部分系统上解析异常。
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# 二进制：禁止任何换行/编码转换，避免损坏内置解释器与图片。
+# Binary: never convert, otherwise the bundled interpreter and images break.
+*.exe   binary
+*.dll   binary
+*.pyd   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.iso   binary
+*.vmdk  binary
+runtime/** binary

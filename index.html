@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="VMForge Studio - Local VMware Workstation virtualization console. Bilingual feature showcase.">
+<title>VMForge Studio — 本地虚拟化控制台</title>
+<style>
+:root{
+  --bg:#0a0d14; --bg2:#10151f; --card:#151c2a; --card2:#1b2434;
+  --border:#26314a; --fg:#e9eefb; --muted:#95a3bf; --dim:#6b7994;
+  --accent:#5b8cff; --accent2:#8b7bff; --ok:#3ddc97; --warn:#ffb454;
+  --shadow:0 18px 50px rgba(0,0,0,.45); --radius:14px;
+}
+html.light{
+  --bg:#f4f6fb; --bg2:#eaeef7; --card:#ffffff; --card2:#f7f9fe;
+  --border:#dbe2ef; --fg:#1a2334; --muted:#5a6780; --dim:#7b879c;
+  --accent:#2f6bff; --accent2:#6a4fe0; --ok:#0f9d6a; --warn:#b8730a;
+  --shadow:0 14px 40px rgba(30,45,80,.14); --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",Roboto,Helvetica,Arial,sans-serif;
+  line-height:1.65;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+.mono,code,pre{font-family:Consolas,"Cascadia Mono","Courier New",monospace}
+
+/* header */
+header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);
+  background:color-mix(in srgb,var(--bg) 88%,transparent);border-bottom:1px solid var(--border)}
+.hbar{display:flex;align-items:center;gap:14px;height:62px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:.2px}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;color:#fff;font-size:15px;font-weight:800;flex:none}
+.brand small{display:block;font-weight:400;font-size:11px;color:var(--dim);letter-spacing:.6px}
+.nav{margin-left:auto;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.nav a{font-size:13px;color:var(--muted)}
+.nav a:hover{color:var(--fg);text-decoration:none}
+.tbtn{border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:8px;
+  padding:6px 12px;font-size:12px;cursor:pointer;font-family:inherit;white-space:nowrap}
+.tbtn:hover{border-color:var(--accent);color:var(--accent)}
+
+/* hero */
+.hero{padding:76px 0 54px;position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:-30% -10% auto -10%;height:520px;
+  background:radial-gradient(ellipse at 50% 0%,rgba(91,140,255,.18),transparent 62%);pointer-events:none}
+.tag{display:inline-block;border:1px solid var(--border);background:var(--card);color:var(--muted);
+  border-radius:99px;padding:5px 14px;font-size:12px;margin-bottom:22px}
+h1{font-size:clamp(34px,5.4vw,58px);line-height:1.14;margin:0 0 18px;letter-spacing:-.8px}
+h1 em{font-style:normal;background:linear-gradient(100deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:17px;color:var(--muted);max-width:760px;margin:0 0 28px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:10px;
+  font-size:14px;font-weight:600;border:1px solid transparent;cursor:pointer}
+.btn.pri{background:linear-gradient(120deg,var(--accent),var(--accent2));color:#fff}
+.btn.sec{background:var(--card);border-color:var(--border);color:var(--fg)}
+.btn:hover{text-decoration:none;transform:translateY(-1px)}
+.hero-shot{margin-top:46px;border:1px solid var(--border);border-radius:16px;overflow:hidden;
+  box-shadow:var(--shadow);background:var(--card2)}
+.hero-shot img{display:block;width:100%;height:auto}
+
+/* sections */
+section{padding:56px 0;border-top:1px solid var(--border)}
+h2{font-size:clamp(23px,3vw,32px);margin:0 0 8px;letter-spacing:-.3px}
+.sub{color:var(--muted);margin:0 0 30px;font-size:14px}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.stat b{display:block;font-size:26px;line-height:1.2;
+  background:linear-gradient(100deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.stat span{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
+
+/* feature grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:22px;transition:border-color .2s,transform .2s}
+.card:hover{border-color:var(--accent);transform:translateY(-2px)}
+.card .num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;
+  background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);
+  font-size:12px;font-weight:700;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:16px}
+.card p{margin:0;color:var(--muted);font-size:13.5px}
+
+/* gallery */
+.gal{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+.shot{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  overflow:hidden;cursor:zoom-in}
+.shot img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:top;
+  background:var(--bg2);transition:transform .35s}
+.shot:hover img{transform:scale(1.02)}
+.shot .cap{padding:12px 14px;font-size:13px;border-top:1px solid var(--border)}
+.shot .cap span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+
+/* workflow */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;counter-reset:s}
+.step{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;position:relative}
+.step:before{counter-increment:s;content:counter(s);position:absolute;right:16px;top:12px;
+  font-size:22px;font-weight:800;color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.step h4{margin:0 34px 6px 0;font-size:14px}
+.step p{margin:0;color:var(--muted);font-size:12.5px}
+
+/* architecture */
+.arch{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;overflow:auto}
+.arch svg{display:block;width:100%;min-width:640px;height:auto}
+.note{color:var(--muted);font-size:13px;margin-top:14px}
+
+/* quick start */
+pre{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);
+  padding:20px;overflow:auto;font-size:13px;line-height:1.75;color:var(--fg)}
+pre .c{color:var(--dim)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.box{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.box h3{margin:0 0 10px;font-size:15px}
+.box ul{margin:0;padding-left:18px;color:var(--muted);font-size:13.5px}
+.box li{margin:5px 0}
+.warnbox{border-color:color-mix(in srgb,var(--warn) 45%,var(--border))}
+
+footer{border-top:1px solid var(--border);padding:34px 0 50px;color:var(--dim);font-size:12.5px}
+.flinks{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:14px}
+.flinks a{color:var(--muted)}
+
+/* lightbox */
+#lb{position:fixed;inset:0;z-index:50;background:rgba(4,7,13,.92);display:none;
+  align-items:center;justify-content:center;padding:28px;cursor:zoom-out}
+#lb.on{display:flex}
+#lb img{max-width:100%;max-height:90vh;border-radius:10px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+#lb .x{position:absolute;top:18px;right:24px;color:#fff;font-size:30px;cursor:pointer}
+
+@media(max-width:720px){.two{grid-template-columns:1fr}.hero{padding-top:48px}.nav{gap:10px}}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="wrap hbar">
+  <div class="brand"><span class="logo">V</span><span>VMForge Studio<small data-zh="本地虚拟化控制台 · 2.0.0" data-en="LOCAL VIRTUALIZATION CONSOLE · 2.0.0">本地虚拟化控制台 · 2.0.0</small></span></div>
+  <nav class="nav">
+   <a href="#features" data-zh="功能" data-en="Features">功能</a>
+   <a href="#gallery" data-zh="截图" data-en="Screenshots">截图</a>
+   <a href="#architecture" data-zh="架构" data-en="Architecture">架构</a>
+   <a href="#compat" data-zh="兼容性" data-en="Compatibility">兼容性</a>
+   <a href="#start" data-zh="快速开始" data-en="Quick Start">快速开始</a>
+   <a href="opensource/DEVELOPMENT.md" data-zh="二开说明" data-en="Dev Guide">二开说明</a>
+   <button class="tbtn" id="langBtn" type="button">EN</button>
+   <button class="tbtn" id="themeBtn" type="button">亮色</button>
+  </nav>
+ </div>
+</header>
+
+<main>
+<div class="wrap hero">
+ <span class="tag" data-zh="纯 Python 标准库 · 零依赖 · 完全离线" data-en="PURE PYTHON STDLIB · ZERO DEPS · FULLY OFFLINE">纯 Python 标准库 · 零依赖 · 完全离线</span>
+ <h1><em data-zh="把本地虚拟机" data-en="Batch-manage local VMs">把本地虚拟机</em><br><span data-zh="收进一个浏览器窗口" data-en="from a single browser tab">收进一个浏览器窗口</span></h1>
+ <p class="lead" data-zh="在一台 Windows 机器上批量创建、固定 IP、无人值守装机、完整克隆、批量开关机与快照，并通过 noVNC 直接在浏览器里查看实时画面。登录后使用，无需联网，clone 后连 Python 都不用装。"
+    data-en="Create, assign fixed IPs, install unattended, full-clone, batch power and snapshot Linux VMs on one Windows machine — and watch their live screens in the browser via noVNC. Login-protected, fully offline, and no Python install needed after cloning.">在一台 Windows 机器上批量创建、固定 IP、无人值守装机、完整克隆、批量开关机与快照，并通过 noVNC 直接在浏览器里查看实时画面。登录后使用，无需联网，clone 后连 Python 都不用装。</p>
+ <div class="cta">
+  <a class="btn pri" href="#start" data-zh="快速开始" data-en="Quick Start">快速开始</a>
+  <a class="btn sec" href="opensource/FEATURES.md" data-zh="完整功能介绍" data-en="Full Feature Tour">完整功能介绍</a>
+  <a class="btn sec" href="opensource/DEVELOPMENT.md" data-zh="二开说明" data-en="Developer Guide">二开说明</a>
+  <a class="btn sec" href="README.md" data-zh="主文档" data-en="Main README">主文档</a>
+ </div>
+ <div class="hero-shot"><img src="opensource/screenshots/dashboard-dark.png" alt="VMForge Studio main dashboard, dark theme"></div>
+</div>
+
+<section id="stats">
+ <div class="wrap">
+  <h2 data-zh="一眼看懂" data-en="At a Glance">一眼看懂</h2>
+  <p class="sub" data-zh="几个能说明设计取向的数字" data-en="A few numbers that describe the design choices">几个能说明设计取向的数字</p>
+  <div class="stats">
+   <div class="stat"><b>0</b><span data-zh="第三方运行时依赖（纯标准库）" data-en="Third-party runtime dependencies (stdlib only)">第三方运行时依赖（纯标准库）</span></div>
+   <div class="stat"><b>40 MB</b><span data-zh="内置绿色版 Python 3.13.14" data-en="Bundled portable Python 3.13.14">内置绿色版 Python 3.13.14</span></div>
+   <div class="stat"><b>10 / 10</b><span data-zh="实测 ISO 建机与无人值守装机" data-en="ISOs tested for create + unattended install">实测 ISO 建机与无人值守装机</span></div>
+   <div class="stat"><b>2.14 s</b><span data-zh="批量删除 20 台虚拟机" data-en="Batch-delete 20 VMs">批量删除 20 台虚拟机</span></div>
+   <div class="stat"><b>2 × 2</b><span data-zh="亮 / 暗主题 × 中 / 英界面" data-en="Light / Dark themes × Chinese / English UI">亮 / 暗主题 × 中 / 英界面</span></div>
+   <div class="stat"><b>100+</b><span data-zh="可登记虚拟机，端口按需分配" data-en="VMs registered; VNC ports on demand">可登记虚拟机，端口按需分配</span></div>
+  </div>
+ </div>
+</section>
+
+<section id="features">
+ <div class="wrap">
+  <h2 data-zh="功能" data-en="Features">功能</h2>
+  <p class="sub" data-zh="从建机到收工，一条链路覆盖" data-en="One workflow from provisioning to clean-up">从建机到收工，一条链路覆盖</p>
+  <div class="grid">
+   <div class="card"><span class="num">01</span><h3 data-zh="批量建机" data-en="Batch creation">批量建机</h3><p data-zh="选 ISO、填数量 / 主机名 / IP 段，一次生成多台；自动分配 MAC、UUID 与固定 IP。" data-en="Pick an ISO, set count / hostname / IP range; MAC, UUID and fixed IPs are assigned automatically.">选 ISO、填数量 / 主机名 / IP 段，一次生成多台；自动分配 MAC、UUID 与固定 IP。</p></div>
+   <div class="card"><span class="num">02</span><h3 data-zh="无人值守装机" data-en="Unattended install">无人值守装机</h3><p data-zh="按发行版生成 Kickstart / Autoinstall / preseed 与 seed ISO，装完即可用固定 IP 登录。" data-en="Generates Kickstart / Autoinstall / preseed answer files and seed ISOs per distro; reachable on its fixed IP right after install.">按发行版生成 Kickstart / Autoinstall / preseed 与 seed ISO，装完即可用固定 IP 登录。</p></div>
+   <div class="card"><span class="num">03</span><h3 data-zh="安装看门狗" data-en="Install watchdog">安装看门狗</h3><p data-zh="300 秒无进展自动诊断虚拟机状态、磁盘、IP/22 端口、Tools 与控制台画面，并保存现场。" data-en="After 300s of no progress it diagnoses VM state, disk, IP/port 22, Tools and console frame, and saves the screen.">300 秒无进展自动诊断虚拟机状态、磁盘、IP/22 端口、Tools 与控制台画面，并保存现场。</p></div>
+   <div class="card"><span class="num">04</span><h3 data-zh="完整克隆（Full Clone）" data-en="Full Clone">完整克隆（Full Clone）</h3><p data-zh="重新生成 MAC / UUID / 静态 IP，Linux 客户机首次启动自动改主机名与网络身份。" data-en="Regenerates MAC / UUID / static IP; the Linux guest re-initialises hostname and network identity on first boot.">重新生成 MAC / UUID / 静态 IP，Linux 客户机首次启动自动改主机名与网络身份。</p></div>
+   <div class="card"><span class="num">05</span><h3 data-zh="浏览器实时画面（noVNC）" data-en="Live browser screen (noVNC)">浏览器实时画面（noVNC）</h3><p data-zh="直连 Workstation 原生 VNC，不是静态截图；可切全屏、可直接注入键盘输入。" data-en="Direct connection to Workstation's native VNC, not a static screenshot; fullscreen and keyboard injection supported.">直连 Workstation 原生 VNC，不是静态截图；可切全屏、可直接注入键盘输入。</p></div>
+   <div class="card"><span class="num">06</span><h3 data-zh="任务中心" data-en="Job Center">任务中心</h3><p data-zh="阶段、百分比、逐台目标状态、日志与耗时；记录持久化，重启后仍可查看。" data-en="Stage, percent, per-target state, logs and elapsed time; jobs persist across restarts.">阶段、百分比、逐台目标状态、日志与耗时；记录持久化，重启后仍可查看。</p></div>
+   <div class="card"><span class="num">07</span><h3 data-zh="固定 IP 与 DHCP 绑定" data-en="Fixed IPs & DHCP reservations">固定 IP 与 DHCP 绑定</h3><p data-zh="应答文件写静态网络，同时维护 vmnetdhcp.conf；删除虚拟机立即释放 IP，可再次分配。" data-en="Static networking in the answer file plus vmnetdhcp.conf bindings; deleting a VM frees the IP immediately.">应答文件写静态网络，同时维护 vmnetdhcp.conf；删除虚拟机立即释放 IP，可再次分配。</p></div>
+   <div class="card"><span class="num">08</span><h3 data-zh="一键清理与重置" data-en="Clean-up & reset">一键清理与重置</h3><p data-zh="影响清单 + 一次性令牌 + 二次确认；虚拟机移入回收站可还原，账号与配置始终保留。" data-en="Impact preview + one-time token + double confirmation; VMs go to the Recycle Bin, accounts and settings are always kept.">影响清单 + 一次性令牌 + 二次确认；虚拟机移入回收站可还原，账号与配置始终保留。</p></div>
+   <div class="card"><span class="num">09</span><h3 data-zh="中英切换与亮暗主题" data-en="Bilingual UI & dual themes">中英切换与亮暗主题</h3><p data-zh="导航、按钮、表头、弹窗全量翻译；运行数据保持原文。亮暗使用同一套语义色板。" data-en="Navigation, buttons, headers and dialogs fully translated; runtime data stays untranslated. Both themes share one semantic palette.">导航、按钮、表头、弹窗全量翻译；运行数据保持原文。亮暗使用同一套语义色板。</p></div>
+   <div class="card"><span class="num">10</span><h3 data-zh="跨机器迁移" data-en="Portable deployment">跨机器迁移</h3><p data-zh="路径自动探测，代码里无硬编码绝对路径；程序与运行数据分离，复制即可迁移。" data-en="Path autodetection, no hardcoded absolute paths; code and runtime data are separate, so copying the folder migrates the app.">路径自动探测，代码里无硬编码绝对路径；程序与运行数据分离，复制即可迁移。</p></div>
+  </div>
+ </div>
+</section>
+
+<section id="gallery">
+ <div class="wrap">
+  <h2 data-zh="界面截图" data-en="Screenshots">界面截图</h2>
+  <p class="sub" data-zh="点击任意图片查看大图 · Click any image to enlarge">点击任意图片查看大图 · Click any image to enlarge</p>
+  <div class="gal">
+   <div class="shot"><img src="opensource/screenshots/login.png" alt="Login page"><div class="cap" data-zh="登录页" data-en="Sign-in page">登录页<span data-zh="品牌化登录，支持 12 小时会话" data-en="Branded login with 12-hour sessions">品牌化登录，支持 12 小时会话</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-dark.png" alt="Dark dashboard"><div class="cap">Dark dashboard<span data-zh="暗色主界面 · 20 台虚拟机" data-en="Dark dashboard with 20 VMs">暗色主界面 · 20 台虚拟机</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-light.png" alt="Light dashboard"><div class="cap">Light dashboard<span data-zh="亮色主题，排版与暗色一致" data-en="Light theme, same layout as dark">亮色主题，排版与暗色一致</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-en.png" alt="English UI"><div class="cap">English UI<span data-zh="导航、按钮、表头全部英文" data-en="Navigation, buttons and headers all in English">导航、按钮、表头全部英文</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-light-en.png" alt="English light theme"><div class="cap">English · Light<span data-zh="英文 + 亮色组合" data-en="English UI in light theme">英文 + 亮色组合</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/create-vm.png" alt="Create VM wizard"><div class="cap" data-zh="新建虚拟机向导" data-en="Create VM wizard">新建虚拟机向导<span data-zh="四步配置，提交前可预览规划" data-en="Four steps with a plan preview before submit">四步配置，提交前可预览规划</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/job-center.png" alt="Job Center"><div class="cap" data-zh="任务中心" data-en="Job Center">任务中心<span data-zh="逐台进度、阶段、日志与耗时" data-en="Per-VM progress, stages, logs and elapsed time">逐台进度、阶段、日志与耗时</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/console-novnc.png" alt="Live noVNC screen"><div class="cap" data-zh="详情 + 实时画面" data-en="Details + live screen">详情 + 实时画面<span data-zh="noVNC 直连，可注入键盘输入" data-en="Direct noVNC with keyboard injection">noVNC 直连，可注入键盘输入</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/details-drawer.png" alt="Details drawer"><div class="cap" data-zh="详情抽屉" data-en="Details drawer">详情抽屉<span data-zh="电源、克隆、快照、磁盘与配置" data-en="Power, clone, snapshot, disks and config">电源、克隆、快照、磁盘与配置</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/reset-zh.png" alt="Reset dialog in Chinese"><div class="cap" data-zh="一键重置（中文）" data-en="Reset (Chinese)">一键重置（中文）<span data-zh="影响清单 + 双重确认" data-en="Impact list + double confirmation">影响清单 + 双重确认</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/reset-en.png" alt="Reset dialog in English"><div class="cap" data-zh="一键重置（英文）" data-en="Reset (English)">一键重置（英文）<span data-zh="同一弹窗的完整英文翻译" data-en="Same dialog fully translated">同一弹窗的完整英文翻译</span></div></div>
+  </div>
+ </div>
+</section>
+
+<section id="architecture">
+ <div class="wrap">
+  <h2 data-zh="架构" data-en="Architecture">架构</h2>
+  <p class="sub" data-zh="没有框架、没有数据库、没有构建步骤" data-en="No framework, no database, no build step">没有框架、没有数据库、没有构建步骤</p>
+  <div class="arch">
+   <svg viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architecture diagram">
+    <defs>
+     <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b8cff"/><stop offset="1" stop-color="#8b7bff"/></linearGradient>
+     <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#7d8aa6"/></marker>
+    </defs>
+    <g font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="13" text-anchor="middle">
+     <rect x="20" y="30" width="200" height="72" rx="12" fill="var(--card2)" stroke="var(--border)"/>
+     <text x="120" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="浏览器" data-en="Browser">浏览器</text>
+     <text x="120" y="82" fill="var(--muted)" font-size="11.5" data-zh="原生 HTML / CSS / JS + noVNC" data-en="Plain HTML / CSS / JS + noVNC">原生 HTML / CSS / JS + noVNC</text>
+
+     <rect x="270" y="30" width="200" height="72" rx="12" fill="var(--card2)" stroke="var(--accent)"/>
+     <text x="370" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="HTTP 服务" data-en="HTTP server">HTTP 服务</text>
+     <text x="370" y="82" fill="var(--muted)" font-size="11.5">server.py · :58888</text>
+
+     <rect x="520" y="30" width="200" height="72" rx="12" fill="var(--card2)" stroke="var(--border)"/>
+     <text x="620" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="core/ 业务层" data-en="core/ business layer">core/ 业务层</text>
+     <text x="620" y="82" fill="var(--muted)" font-size="11.5" data-zh="13 个纯标准库模块" data-en="13 stdlib-only modules">13 个纯标准库模块</text>
+
+     <rect x="770" y="30" width="170" height="72" rx="12" fill="var(--card2)" stroke="var(--border)"/>
+     <text x="855" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="VMware CLI" data-en="VMware CLI">VMware CLI</text>
+     <text x="855" y="82" fill="var(--muted)" font-size="11.5">vmrun / vmcli / vdiskmanager</text>
+
+     <line x1="222" y1="66" x2="266" y2="66" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+     <line x1="472" y1="66" x2="516" y2="66" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+     <line x1="722" y1="66" x2="766" y2="66" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+
+     <rect x="270" y="160" width="450" height="104" rx="12" fill="url(#g1)" opacity=".12" stroke="url(#g1)"/>
+     <text x="495" y="188" fill="var(--fg)" font-size="14" font-weight="700" data-zh="按需端口与通道" data-en="On-demand ports & channels">按需端口与通道</text>
+     <text x="495" y="212" fill="var(--muted)" font-size="12" data-zh="VNC 5900–5959：开机分配、关机释放" data-en="VNC 5900–5959: allocated on power-on, released on power-off">VNC 5900–5959：开机分配、关机释放</text>
+     <text x="495" y="234" fill="var(--muted)" font-size="12" data-zh="WebSocket 复用 58888 · 身份回调 58889" data-en="WebSocket reuses 58888 · identity callbacks on 58889">WebSocket 复用 58888 · 身份回调 58889</text>
+     <line x1="370" y1="104" x2="370" y2="156" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+     <line x1="620" y1="104" x2="620" y2="156" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+    </g>
+   </svg>
+  </div>
+  <p class="note" data-zh="程序与数据分离：core/、web/、server.py、runtime/ 是程序；data/、seeds/、logs/、vms/ 首次启动自动创建，不进仓库。"
+     data-en="Code and data are separate: core/, web/, server.py and runtime/ ship; data/, seeds/, logs/ and vms/ are created on first launch and are not committed.">程序与数据分离：core/、web/、server.py、runtime/ 是程序；data/、seeds/、logs/、vms/ 首次启动自动创建，不进仓库。</p>
+ </div>
+</section>
+
+<section id="start">
+ <div class="wrap">
+  <h2 data-zh="快速开始" data-en="Quick Start">快速开始</h2>
+  <p class="sub" data-zh="从 GitHub 拿到项目后，三步即可跑起来" data-en="Three steps from cloning to a running console">从 GitHub 拿到项目后，三步即可跑起来</p>
+<pre><span class="c"># 1. clone（无需安装 Python / no Python install needed）</span>
+git clone https://github.com/Catllx/VMForge-Studio.git
+cd VMForge-Studio
+
+<span class="c"># 2. 双击 run.bat，或命令行启动 / double-click run.bat, or:</span>
+runtime\python.exe server.py --port 58888
+
+<span class="c"># 3. 浏览器打开并登录 / open the browser and sign in</span>
+<span class="c">#    http://127.0.0.1:58888/login   admin / qwe123R!</span>
+
+<span class="c"># 可选：首次部署自检 / optional preflight check</span>
+setup.bat</pre>
+  <div class="two" style="margin-top:18px">
+   <div class="box">
+    <h3 data-zh="前置条件" data-en="Prerequisites">前置条件</h3>
+    <ul>
+     <li data-zh="Windows + VMware Workstation Pro 17+" data-en="Windows + VMware Workstation Pro 17+">Windows + VMware Workstation Pro 17+</li>
+     <li data-zh="至少成功开机过一台虚拟机" data-en="At least one VM successfully powered on once">至少成功开机过一台虚拟机</li>
+     <li data-zh="无需联网、无需数据库、无需 pip" data-en="No internet, no database, no pip">无需联网、无需数据库、无需 pip</li>
+    </ul>
+   </div>
+   <div class="box warnbox">
+    <h3 data-zh="安全提醒" data-en="Security note">安全提醒</h3>
+    <ul>
+     <li data-zh="服务默认绑定 0.0.0.0:58888，同网段可访问" data-en="Binds 0.0.0.0:58888; same-network devices can reach it">服务默认绑定 0.0.0.0:58888，同网段可访问</li>
+     <li data-zh="首次登录后立即修改默认密码" data-en="Change the default password immediately after first login">首次登录后立即修改默认密码</li>
+     <li data-zh="用防火墙限制端口，勿暴露在含敏感数据的机器上" data-en="Restrict the port with a firewall; do not expose it on sensitive machines">用防火墙限制端口，勿暴露在含敏感数据的机器上</li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="compat">
+ <div class="wrap">
+  <h2 data-zh="通用性与适配范围" data-en="Portability & Compatibility">通用性与适配范围</h2>
+  <p class="sub" data-zh="一个通用产品：不绑定作者的机器、网段或盘符 · 作者开发环境仅作标注" data-en="A general-purpose product: not tied to the author's machine, subnet or drive letters · Dev environment marked for reference">一个通用产品：不绑定作者的机器、网段或盘符 · 作者开发环境仅作标注</p>
+  <div class="two">
+   <div class="box">
+    <h3 data-zh="作者开发环境（example，非使用要求）" data-en="Author's dev environment (example, not a requirement)">作者开发环境（example，非使用要求）</h3>
+    <ul>
+     <li data-zh="Windows + VMware Workstation Pro 26.0.1（另测 17.x）" data-en="Windows + VMware Workstation Pro 26.0.1 (also tested on 17.x)">Windows + VMware Workstation Pro 26.0.1（另测 17.x）</li>
+     <li data-zh="Python 3.13.14 内置绿色版 · 纯标准库" data-en="Bundled portable Python 3.13.14 · stdlib only">Python 3.13.14 内置绿色版 · 纯标准库</li>
+     <li data-zh="VMnet8 NAT 192.168.88.0/24（example 网段）" data-en="VMnet8 NAT 192.168.88.0/24 (example subnet)">VMnet8 NAT 192.168.88.0/24（example 网段）</li>
+     <li data-zh="CPU 20 核 / 内存 31.7 GB · Chrome 真实渲染回归" data-en="20 CPU cores / 31.7 GB RAM · real Chrome render regressions">CPU 20 核 / 内存 31.7 GB · Chrome 真实渲染回归</li>
+     <li data-zh="主服务 0.0.0.0:58888 · 身份回调 58889" data-en="Service 0.0.0.0:58888 · identity callback 58889">主服务 0.0.0.0:58888 · 身份回调 58889</li>
+    </ul>
+   </div>
+   <div class="box">
+    <h3 data-zh="不同网段通用（实测 28/28）" data-en="Works on other subnets (28/28 checks)">不同网段通用（实测 28/28）</h3>
+    <ul>
+     <li data-zh="192.168.11.0/24、172.16.5.0/24、10.20.30.0/24、172.16.0.0/16 全部通过" data-en="192.168.11.0/24, 172.16.5.0/24, 10.20.30.0/24, 172.16.0.0/16 all pass">192.168.11.0/24、172.16.5.0/24、10.20.30.0/24、172.16.0.0/16 全部通过</li>
+     <li data-zh="网段 / 掩码 / 网关 / 宿主机地址从本机 vmnetdhcp.conf 动态读取" data-en="Subnet / mask / gateway / host read dynamically from local vmnetdhcp.conf">网段 / 掩码 / 网关 / 宿主机地址从本机 vmnetdhcp.conf 动态读取</li>
+     <li data-zh="异网段 IP 段会被拒绝，并给出基于当前网段的示例" data-en="Foreign IP ranges are rejected with a subnet-specific example">异网段 IP 段会被拒绝，并给出基于当前网段的示例</li>
+     <li data-zh="留空则从该网段 .10 起自动挑空闲 IP" data-en="Leave blank to auto-pick free IPs starting at .10">留空则从该网段 .10 起自动挑空闲 IP</li>
+     <li data-zh="文档里 example 标注的值请按本机实际网段替换" data-en="Replace values marked example with your actual subnet">文档里 example 标注的值请按本机实际网段替换</li>
+    </ul>
+   </div>
+  </div>
+  <div class="box" style="margin-top:18px">
+   <h3 data-zh="已适配 10 个 ISO（无人值守）与需要人工交互的环节" data-en="10 verified ISOs (unattended) and steps needing a human">已适配 10 个 ISO（无人值守）与需要人工交互的环节</h3>
+   <p style="font-size:13.5px;color:var(--muted);margin:0 0 10px" data-zh="Ubuntu 24.04/26.04（Autoinstall）、Debian 13（preseed + 自动 GRUB 注入）、Rocky 9/10、AlmaLinux 9/10、openEuler 24.03、银河麒麟 V10 SP3/V11（Kickstart）均实测通过。仍需人工：首次配置向导、未识别 ISO 的手动安装、Windows 手动安装、无 VMware Tools 时的 guest 通道、以及需要管理员权限的 DHCP 绑定。"
+      data-en="Ubuntu 24.04/26.04 (Autoinstall), Debian 13 (preseed + automatic GRUB injection), Rocky 9/10, AlmaLinux 9/10, openEuler 24.03, Kylin V10 SP3/V11 (Kickstart) all passed real installs. Still manual: the first-run wizard, installing unknown ISOs, Windows installs, guest-channel features without VMware Tools, and DHCP reservations needing admin rights.">Ubuntu 24.04/26.04（Autoinstall）、Debian 13（preseed + 自动 GRUB 注入）、Rocky 9/10、AlmaLinux 9/10、openEuler 24.03、银河麒麟 V10 SP3/V11（Kickstart）均实测通过。仍需人工：首次配置向导、未识别 ISO 的手动安装、Windows 手动安装、无 VMware Tools 时的 guest 通道、以及需要管理员权限的 DHCP 绑定。</p>
+   <a href="opensource/COMPATIBILITY.md" data-zh="查看完整中英对照表、开发环境与 example 示例约定" data-en="See the full bilingual table, dev environment and example conventions">查看完整中英对照表、开发环境与 example 示例约定</a>
+  </div>
+ </div>
+</section>
+
+<section id="license">
+ <div class="wrap">
+  <h2 data-zh="许可证" data-en="License">许可证</h2>
+  <p class="sub" data-zh="可任意修改，禁止商用" data-en="Modify freely, commercial use prohibited">可任意修改，禁止商用</p>
+  <div class="box">
+   <p style="margin:0 0 10px;font-size:14px" data-zh="本项目采用 PolyForm Noncommercial License 1.0.0：允许任意修改、再分发与二次开发，禁止任何商业用途，商业授权需作者书面许可。按 OSI 定义，禁止商用不属于认证开源，准确叫法为「源码可用 / Source-Available」。"
+      data-en="Licensed under the PolyForm Noncommercial License 1.0.0: modification, redistribution and derivative works are freely allowed; all commercial use is prohibited without written permission from the author. Under the OSI definition, a noncommercial-only license is not approved open source — the accurate term is source-available.">本项目采用 PolyForm Noncommercial License 1.0.0：允许任意修改、再分发与二次开发，禁止任何商业用途，商业授权需作者书面许可。按 OSI 定义，禁止商用不属于认证开源，准确叫法为「源码可用 / Source-Available」。</p>
+   <p style="margin:0;font-size:13px;color:var(--muted)" data-zh="内置 runtime/（PSF License）与 web/novnc/（MPL 2.0）各自保留原始许可证。详见 LICENSE 与 NOTICE.md。"
+      data-en="The bundled runtime/ (PSF License) and web/novnc/ (MPL 2.0) keep their own licenses. See LICENSE and NOTICE.md.">内置 runtime/（PSF License）与 web/novnc/（MPL 2.0）各自保留原始许可证。详见 LICENSE 与 NOTICE.md。</p>
+  </div>
+ </div>
+</section>
+</main>
+
+<footer>
+ <div class="wrap">
+  <div class="flinks">
+   <a href="README.md" data-zh="主 README" data-en="Main README">主 README</a>
+   <a href="opensource/FEATURES.md" data-zh="功能介绍" data-en="Feature tour">功能介绍</a>
+   <a href="opensource/DEVELOPMENT.md" data-zh="二开说明" data-en="Developer guide">二开说明</a>
+   <a href="opensource/README.md" data-zh="发布指南" data-en="Publishing guide">发布指南</a>
+   <a href="LICENSE" data-zh="许可证" data-en="License">许可证</a>
+   <a href="NOTICE.md" data-zh="版权说明" data-en="Notice">版权说明</a>
+  </div>
+  <div data-zh="VMForge Studio 2.0.0 · 与 VMware / Broadcom 无隶属或授权关系；VMware Workstation 为其各自所有者的商标。仓库：github.com/Catllx/VMForge-Studio"
+       data-en="VMForge Studio 2.0.0 · Not affiliated with or endorsed by VMware / Broadcom; VMware Workstation is a trademark of its respective owner. Repository: github.com/Catllx/VMForge-Studio">VMForge Studio 2.0.0 · 与 VMware / Broadcom 无隶属或授权关系；VMware Workstation 为其各自所有者的商标。仓库：github.com/Catllx/VMForge-Studio</div>
+ </div>
+</footer>
+
+<div id="lb" aria-hidden="true"><span class="x" id="lbx">&times;</span><img id="lbi" src="" alt=""></div>
+
+<script>
+(function(){
+  var root=document.documentElement, lang='zh', theme='dark';
+  try{ lang = localStorage.getItem('vmforge-site-lang') || 'zh'; }catch(e){}
+  try{ theme = localStorage.getItem('vmforge-site-theme') || 'dark'; }catch(e){}
+
+  function applyLang(){
+    document.querySelectorAll('[data-zh]').forEach(function(el){
+      var v = (lang==='en') ? (el.getAttribute('data-en') || el.getAttribute('data-zh')) : el.getAttribute('data-zh');
+      // 元素内含子元素时（如 .cap 里的副标题 span），只替换首个文本节点，保留子节点
+      // When the element has child elements, replace only its first text node so children survive.
+      if (el.children.length && el.firstChild && el.firstChild.nodeType === 3) {
+        el.firstChild.nodeValue = v;
+      } else {
+        el.textContent = v;
+      }
+    });
+    root.lang = (lang==='en') ? 'en' : 'zh-CN';
+    document.title = (lang==='en') ? 'VMForge Studio — Local Virtualization Console'
+                                   : 'VMForge Studio — 本地虚拟化控制台';
+    document.getElementById('langBtn').textContent = (lang==='en') ? '中文' : 'EN';
+    document.getElementById('themeBtn').textContent = (theme==='light')
+      ? ((lang==='en') ? 'Dark' : '暗色') : ((lang==='en') ? 'Light' : '亮色');
+  }
+  function applyTheme(){
+    root.classList.toggle('light', theme==='light');
+    try{ localStorage.setItem('vmforge-site-theme', theme); }catch(e){}
+    applyLang();
+  }
+  document.getElementById('langBtn').addEventListener('click', function(){
+    lang = (lang==='en') ? 'zh' : 'en';
+    try{ localStorage.setItem('vmforge-site-lang', lang); }catch(e){}
+    applyLang();
+  });
+  document.getElementById('themeBtn').addEventListener('click', function(){
+    theme = (theme==='light') ? 'dark' : 'light';
+    applyTheme();
+  });
+  applyTheme();
+
+  var lb=document.getElementById('lb'), lbi=document.getElementById('lbi');
+  document.querySelectorAll('.shot img').forEach(function(img){
+    img.addEventListener('click', function(){ lbi.src=img.src; lb.classList.add('on'); lb.setAttribute('aria-hidden','false'); });
+  });
+  function close(){ lb.classList.remove('on'); lb.setAttribute('aria-hidden','true'); lbi.src=''; }
+  lb.addEventListener('click', close);
+  document.getElementById('lbx').addEventListener('click', close);
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') close(); });
+})();
+</script>
+</body>
+</html>

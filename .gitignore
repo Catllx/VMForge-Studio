@@ -1,0 +1,38 @@
+# ===== 运行数据与本地产物 / Runtime data & local artifacts =====
+# 这些目录由程序首次启动时自动创建，不应提交；含账号、会话、虚拟机磁盘等。
+# Created automatically on first launch; may contain accounts, sessions and VM disks.
+data/
+logs/
+vms/
+seeds/
+临时/
+.workbuddy/
+
+# ===== Python 缓存 / Python caches =====
+__pycache__/
+*.pyc
+*.pyo
+
+# ===== 用户生成的虚拟机与镜像 / User-generated VM & image files =====
+*.vmdk
+*.nvram
+*.vmsd
+*.vmxf
+*.vmss
+*.iso
+*.log
+*.bak
+*.bak-vmconsole
+
+# ===== 编辑器与系统 / Editors & OS =====
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+
+# ===== 注意 / NOTE =====
+# runtime/ 与 web/novnc/ 是必须随仓库分发的组件，特意不加排除规则。
+# runtime/ and web/novnc/ are REQUIRED in the repo; deliberately NOT ignored.
