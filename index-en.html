@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="VMForge Studio - Local VMware Workstation virtualization console. Bilingual feature showcase.">
+<title>VMForge Studio — Local Virtualization Console</title>
+<style>
+:root{
+  --bg:#0a0d14; --bg2:#10151f; --card:#151c2a; --card2:#1b2434;
+  --border:#26314a; --fg:#e9eefb; --muted:#95a3bf; --dim:#6b7994;
+  --accent:#5b8cff; --accent2:#8b7bff; --ok:#3ddc97; --warn:#ffb454;
+  --shadow:0 18px 50px rgba(0,0,0,.45); --radius:14px;
+}
+html.light{
+  --bg:#f4f6fb; --bg2:#eaeef7; --card:#ffffff; --card2:#f7f9fe;
+  --border:#dbe2ef; --fg:#1a2334; --muted:#5a6780; --dim:#7b879c;
+  --accent:#2f6bff; --accent2:#6a4fe0; --ok:#0f9d6a; --warn:#b8730a;
+  --shadow:0 14px 40px rgba(30,45,80,.14); --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",Roboto,Helvetica,Arial,sans-serif;
+  line-height:1.65;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+.mono,code,pre{font-family:Consolas,"Cascadia Mono","Courier New",monospace}
+
+/* header */
+header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);
+  background:color-mix(in srgb,var(--bg) 88%,transparent);border-bottom:1px solid var(--border)}
+.hbar{display:flex;align-items:center;gap:14px;height:62px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:.2px}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;color:#fff;font-size:15px;font-weight:800;flex:none}
+.brand small{display:block;font-weight:400;font-size:11px;color:var(--dim);letter-spacing:.6px}
+.nav{margin-left:auto;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.nav a{font-size:13px;color:var(--muted)}
+.nav a:hover{color:var(--fg);text-decoration:none}
+.tbtn{border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:8px;
+  padding:6px 12px;font-size:12px;cursor:pointer;font-family:inherit;white-space:nowrap}
+.tbtn:hover{border-color:var(--accent);color:var(--accent)}
+
+/* hero */
+.hero{padding:76px 0 54px;position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:-30% -10% auto -10%;height:520px;
+  background:radial-gradient(ellipse at 50% 0%,rgba(91,140,255,.18),transparent 62%);pointer-events:none}
+.tag{display:inline-block;border:1px solid var(--border);background:var(--card);color:var(--muted);
+  border-radius:99px;padding:5px 14px;font-size:12px;margin-bottom:22px}
+h1{font-size:clamp(34px,5.4vw,58px);line-height:1.14;margin:0 0 18px;letter-spacing:-.8px}
+h1 em{font-style:normal;background:linear-gradient(100deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:17px;color:var(--muted);max-width:760px;margin:0 0 28px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:10px;
+  font-size:14px;font-weight:600;border:1px solid transparent;cursor:pointer}
+.btn.pri{background:linear-gradient(120deg,var(--accent),var(--accent2));color:#fff}
+.btn.sec{background:var(--card);border-color:var(--border);color:var(--fg)}
+.btn:hover{text-decoration:none;transform:translateY(-1px)}
+.hero-shot{margin-top:46px;border:1px solid var(--border);border-radius:16px;overflow:hidden;
+  box-shadow:var(--shadow);background:var(--card2)}
+.hero-shot img{display:block;width:100%;height:auto}
+
+/* sections */
+section{padding:56px 0;border-top:1px solid var(--border)}
+h2{font-size:clamp(23px,3vw,32px);margin:0 0 8px;letter-spacing:-.3px}
+.sub{color:var(--muted);margin:0 0 30px;font-size:14px}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.stat b{display:block;font-size:26px;line-height:1.2;
+  background:linear-gradient(100deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.stat span{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
+
+/* feature grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:22px;transition:border-color .2s,transform .2s}
+.card:hover{border-color:var(--accent);transform:translateY(-2px)}
+.card .num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;
+  background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);
+  font-size:12px;font-weight:700;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:16px}
+.card p{margin:0;color:var(--muted);font-size:13.5px}
+
+/* gallery */
+.gal{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+.shot{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  overflow:hidden;cursor:zoom-in}
+.shot img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:top;
+  background:var(--bg2);transition:transform .35s}
+.shot:hover img{transform:scale(1.02)}
+.shot .cap{padding:12px 14px;font-size:13px;border-top:1px solid var(--border)}
+.shot .cap span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+
+/* workflow */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;counter-reset:s}
+.step{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;position:relative}
+.step:before{counter-increment:s;content:counter(s);position:absolute;right:16px;top:12px;
+  font-size:22px;font-weight:800;color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.step h4{margin:0 34px 6px 0;font-size:14px}
+.step p{margin:0;color:var(--muted);font-size:12.5px}
+
+/* architecture */
+.arch{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;overflow:auto}
+.arch svg{display:block;width:100%;min-width:640px;height:auto}
+.note{color:var(--muted);font-size:13px;margin-top:14px}
+
+/* quick start */
+pre{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);
+  padding:20px;overflow:auto;font-size:13px;line-height:1.75;color:var(--fg)}
+pre .c{color:var(--dim)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.box{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.box h3{margin:0 0 10px;font-size:15px}
+.box ul{margin:0;padding-left:18px;color:var(--muted);font-size:13.5px}
+.box li{margin:5px 0}
+.warnbox{border-color:color-mix(in srgb,var(--warn) 45%,var(--border))}
+
+footer{border-top:1px solid var(--border);padding:34px 0 50px;color:var(--dim);font-size:12.5px}
+.flinks{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:14px}
+.flinks a{color:var(--muted)}
+
+/* lightbox */
+#lb{position:fixed;inset:0;z-index:50;background:rgba(4,7,13,.92);display:none;
+  align-items:center;justify-content:center;padding:28px;cursor:zoom-out}
+#lb.on{display:flex}
+#lb img{max-width:100%;max-height:90vh;border-radius:10px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+#lb .x{position:absolute;top:18px;right:24px;color:#fff;font-size:30px;cursor:pointer}
+
+@media(max-width:720px){.two{grid-template-columns:1fr}.hero{padding-top:48px}.nav{gap:10px}}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="wrap hbar">
+  <div class="brand"><span class="logo">V</span><span>VMForge Studio<small data-zh="LOCAL VIRTUALIZATION CONSOLE · 2.0.0" data-en="LOCAL VIRTUALIZATION CONSOLE · 2.0.0">LOCAL VIRTUALIZATION CONSOLE · 2.0.0</small></span></div>
+  <nav class="nav">
+   <a href="#features" data-zh="Features" data-en="Features">Features</a>
+   <a href="#gallery" data-zh="Screenshots" data-en="Screenshots">Screenshots</a>
+   <a href="#architecture" data-zh="Architecture" data-en="Architecture">Architecture</a>
+   <a href="#compat" data-zh="Compatibility" data-en="Compatibility">Compatibility</a>
+   <a href="#start" data-zh="Quick Start" data-en="Quick Start">Quick Start</a>
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/opensource/DEVELOPMENT.md" data-zh="Dev Guide" data-en="Dev Guide">Dev Guide</a>
+   <a class="tbtn" id="langBtn" href="index.html">中文</a>
+   <button class="tbtn" id="themeBtn" type="button">Light</button>
+  </nav>
+ </div>
+</header>
+
+<main>
+<div class="wrap hero">
+ <span class="tag" data-zh="PURE PYTHON STDLIB · ZERO DEPS · FULLY OFFLINE" data-en="PURE PYTHON STDLIB · ZERO DEPS · FULLY OFFLINE">PURE PYTHON STDLIB · ZERO DEPS · FULLY OFFLINE</span>
+ <h1><em data-zh="Batch-manage local VMs" data-en="Batch-manage local VMs">Batch-manage local VMs</em><br><span data-zh="from a single browser tab" data-en="from a single browser tab">from a single browser tab</span></h1>
+ <p class="lead" data-zh="Create, assign fixed IPs, install unattended, full-clone, batch power and snapshot Linux VMs on one Windows machine — and watch their live screens in the browser via noVNC. Login-protected, fully offline, and no Python install needed after cloning."
+    data-en="Create, assign fixed IPs, install unattended, full-clone, batch power and snapshot Linux VMs on one Windows machine — and watch their live screens in the browser via noVNC. Login-protected, fully offline, and no Python install needed after cloning.">Create, assign fixed IPs, install unattended, full-clone, batch power and snapshot Linux VMs on one Windows machine — and watch their live screens in the browser via noVNC. Login-protected, fully offline, and no Python install needed after cloning.</p>
+ <div class="cta">
+  <a class="btn pri" href="#start" data-zh="Quick Start" data-en="Quick Start">Quick Start</a>
+  <a class="btn sec" href="https://github.com/Catllx/VMForge-Studio/blob/main/opensource/FEATURES.md" data-zh="Full Feature Tour" data-en="Full Feature Tour">Full Feature Tour</a>
+  <a class="btn sec" href="https://github.com/Catllx/VMForge-Studio/blob/main/opensource/DEVELOPMENT.md" data-zh="Developer Guide" data-en="Developer Guide">Developer Guide</a>
+  <a class="btn sec" href="https://github.com/Catllx/VMForge-Studio/blob/main/README.md" data-zh="Main README" data-en="Main README">Main README</a>
+ </div>
+ <div class="hero-shot"><img src="opensource/screenshots/dashboard-dark.png" alt="VMForge Studio main dashboard, dark theme"></div>
+</div>
+
+<section id="stats">
+ <div class="wrap">
+  <h2 data-zh="At a Glance" data-en="At a Glance">At a Glance</h2>
+  <p class="sub" data-zh="A few numbers that describe the design choices" data-en="A few numbers that describe the design choices">A few numbers that describe the design choices</p>
+  <div class="stats">
+   <div class="stat"><b>0</b><span data-zh="Third-party runtime dependencies (stdlib only)" data-en="Third-party runtime dependencies (stdlib only)">Third-party runtime dependencies (stdlib only)</span></div>
+   <div class="stat"><b>40 MB</b><span data-zh="Bundled portable Python 3.13.14" data-en="Bundled portable Python 3.13.14">Bundled portable Python 3.13.14</span></div>
+   <div class="stat"><b>10 / 10</b><span data-zh="ISOs tested for create + unattended install" data-en="ISOs tested for create + unattended install">ISOs tested for create + unattended install</span></div>
+   <div class="stat"><b>2.14 s</b><span data-zh="Batch-delete 20 VMs" data-en="Batch-delete 20 VMs">Batch-delete 20 VMs</span></div>
+   <div class="stat"><b>2 × 2</b><span data-zh="Light / Dark themes × Chinese / English UI" data-en="Light / Dark themes × Chinese / English UI">Light / Dark themes × Chinese / English UI</span></div>
+   <div class="stat"><b>100+</b><span data-zh="VMs registered; VNC ports on demand" data-en="VMs registered; VNC ports on demand">VMs registered; VNC ports on demand</span></div>
+  </div>
+ </div>
+</section>
+
+<section id="features">
+ <div class="wrap">
+  <h2 data-zh="Features" data-en="Features">Features</h2>
+  <p class="sub" data-zh="One workflow from provisioning to clean-up" data-en="One workflow from provisioning to clean-up">One workflow from provisioning to clean-up</p>
+  <div class="grid">
+   <div class="card"><span class="num">01</span><h3 data-zh="Batch creation" data-en="Batch creation">Batch creation</h3><p data-zh="Pick an ISO, set count / hostname / IP range; MAC, UUID and fixed IPs are assigned automatically." data-en="Pick an ISO, set count / hostname / IP range; MAC, UUID and fixed IPs are assigned automatically.">Pick an ISO, set count / hostname / IP range; MAC, UUID and fixed IPs are assigned automatically.</p></div>
+   <div class="card"><span class="num">02</span><h3 data-zh="Unattended install" data-en="Unattended install">Unattended install</h3><p data-zh="Generates Kickstart / Autoinstall / preseed answer files and seed ISOs per distro; reachable on its fixed IP right after install." data-en="Generates Kickstart / Autoinstall / preseed answer files and seed ISOs per distro; reachable on its fixed IP right after install.">Generates Kickstart / Autoinstall / preseed answer files and seed ISOs per distro; reachable on its fixed IP right after install.</p></div>
+   <div class="card"><span class="num">03</span><h3 data-zh="Install watchdog" data-en="Install watchdog">Install watchdog</h3><p data-zh="After 300s of no progress it diagnoses VM state, disk, IP/port 22, Tools and console frame, and saves the screen." data-en="After 300s of no progress it diagnoses VM state, disk, IP/port 22, Tools and console frame, and saves the screen.">After 300s of no progress it diagnoses VM state, disk, IP/port 22, Tools and console frame, and saves the screen.</p></div>
+   <div class="card"><span class="num">04</span><h3 data-zh="Full Clone" data-en="Full Clone">Full Clone</h3><p data-zh="Regenerates MAC / UUID / static IP; the Linux guest re-initialises hostname and network identity on first boot." data-en="Regenerates MAC / UUID / static IP; the Linux guest re-initialises hostname and network identity on first boot.">Regenerates MAC / UUID / static IP; the Linux guest re-initialises hostname and network identity on first boot.</p></div>
+   <div class="card"><span class="num">05</span><h3 data-zh="Live browser screen (noVNC)" data-en="Live browser screen (noVNC)">Live browser screen (noVNC)</h3><p data-zh="Direct connection to Workstation&#x27;s native VNC, not a static screenshot; fullscreen and keyboard injection supported." data-en="Direct connection to Workstation's native VNC, not a static screenshot; fullscreen and keyboard injection supported.">Direct connection to Workstation's native VNC, not a static screenshot; fullscreen and keyboard injection supported.</p></div>
+   <div class="card"><span class="num">06</span><h3 data-zh="Job Center" data-en="Job Center">Job Center</h3><p data-zh="Stage, percent, per-target state, logs and elapsed time; jobs persist across restarts." data-en="Stage, percent, per-target state, logs and elapsed time; jobs persist across restarts.">Stage, percent, per-target state, logs and elapsed time; jobs persist across restarts.</p></div>
+   <div class="card"><span class="num">07</span><h3 data-zh="Fixed IPs &amp; DHCP reservations" data-en="Fixed IPs & DHCP reservations">Fixed IPs &amp; DHCP reservations</h3><p data-zh="Static networking in the answer file plus vmnetdhcp.conf bindings; deleting a VM frees the IP immediately." data-en="Static networking in the answer file plus vmnetdhcp.conf bindings; deleting a VM frees the IP immediately.">Static networking in the answer file plus vmnetdhcp.conf bindings; deleting a VM frees the IP immediately.</p></div>
+   <div class="card"><span class="num">08</span><h3 data-zh="Clean-up &amp; reset" data-en="Clean-up & reset">Clean-up &amp; reset</h3><p data-zh="Impact preview + one-time token + double confirmation; VMs go to the Recycle Bin, accounts and settings are always kept." data-en="Impact preview + one-time token + double confirmation; VMs go to the Recycle Bin, accounts and settings are always kept.">Impact preview + one-time token + double confirmation; VMs go to the Recycle Bin, accounts and settings are always kept.</p></div>
+   <div class="card"><span class="num">09</span><h3 data-zh="Bilingual UI &amp; dual themes" data-en="Bilingual UI & dual themes">Bilingual UI &amp; dual themes</h3><p data-zh="Navigation, buttons, headers and dialogs fully translated; runtime data stays untranslated. Both themes share one semantic palette." data-en="Navigation, buttons, headers and dialogs fully translated; runtime data stays untranslated. Both themes share one semantic palette.">Navigation, buttons, headers and dialogs fully translated; runtime data stays untranslated. Both themes share one semantic palette.</p></div>
+   <div class="card"><span class="num">10</span><h3 data-zh="Portable deployment" data-en="Portable deployment">Portable deployment</h3><p data-zh="Path autodetection, no hardcoded absolute paths; code and runtime data are separate, so copying the folder migrates the app." data-en="Path autodetection, no hardcoded absolute paths; code and runtime data are separate, so copying the folder migrates the app.">Path autodetection, no hardcoded absolute paths; code and runtime data are separate, so copying the folder migrates the app.</p></div>
+  </div>
+ </div>
+</section>
+
+<section id="gallery">
+ <div class="wrap">
+  <h2 data-zh="Screenshots" data-en="Screenshots">Screenshots</h2>
+  <p class="sub" data-zh="点击任意图片查看大图 · Click any image to enlarge">点击任意图片查看大图 · Click any image to enlarge</p>
+  <div class="gal">
+   <div class="shot"><img src="opensource/screenshots/login.png" alt="Login page"><div class="cap" data-zh="Sign-in page" data-en="Sign-in page">Sign-in page<span data-zh="Branded login with 12-hour sessions" data-en="Branded login with 12-hour sessions">Branded login with 12-hour sessions</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-dark.png" alt="Dark dashboard"><div class="cap">Dark dashboard<span data-zh="Dark dashboard with 20 VMs" data-en="Dark dashboard with 20 VMs">Dark dashboard with 20 VMs</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-light.png" alt="Light dashboard"><div class="cap">Light dashboard<span data-zh="Light theme, same layout as dark" data-en="Light theme, same layout as dark">Light theme, same layout as dark</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-en.png" alt="English UI"><div class="cap">English UI<span data-zh="Navigation, buttons and headers all in English" data-en="Navigation, buttons and headers all in English">Navigation, buttons and headers all in English</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/dashboard-light-en.png" alt="English light theme"><div class="cap">English · Light<span data-zh="English UI in light theme" data-en="English UI in light theme">English UI in light theme</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/create-vm.png" alt="Create VM wizard"><div class="cap" data-zh="Create VM wizard" data-en="Create VM wizard">Create VM wizard<span data-zh="Four steps with a plan preview before submit" data-en="Four steps with a plan preview before submit">Four steps with a plan preview before submit</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/job-center.png" alt="Job Center"><div class="cap" data-zh="Job Center" data-en="Job Center">Job Center<span data-zh="Per-VM progress, stages, logs and elapsed time" data-en="Per-VM progress, stages, logs and elapsed time">Per-VM progress, stages, logs and elapsed time</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/console-novnc.png" alt="Live noVNC screen"><div class="cap" data-zh="Details + live screen" data-en="Details + live screen">Details + live screen<span data-zh="Direct noVNC with keyboard injection" data-en="Direct noVNC with keyboard injection">Direct noVNC with keyboard injection</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/details-drawer.png" alt="Details drawer"><div class="cap" data-zh="Details drawer" data-en="Details drawer">Details drawer<span data-zh="Power, clone, snapshot, disks and config" data-en="Power, clone, snapshot, disks and config">Power, clone, snapshot, disks and config</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/reset-zh.png" alt="Reset dialog in Chinese"><div class="cap" data-zh="Reset (Chinese)" data-en="Reset (Chinese)">Reset (Chinese)<span data-zh="Impact list + double confirmation" data-en="Impact list + double confirmation">Impact list + double confirmation</span></div></div>
+   <div class="shot"><img src="opensource/screenshots/reset-en.png" alt="Reset dialog in English"><div class="cap" data-zh="Reset (English)" data-en="Reset (English)">Reset (English)<span data-zh="Same dialog fully translated" data-en="Same dialog fully translated">Same dialog fully translated</span></div></div>
+  </div>
+ </div>
+</section>
+
+<section id="architecture">
+ <div class="wrap">
+  <h2 data-zh="Architecture" data-en="Architecture">Architecture</h2>
+  <p class="sub" data-zh="No framework, no database, no build step" data-en="No framework, no database, no build step">No framework, no database, no build step</p>
+  <div class="arch">
+   <svg viewBox="0 0 960 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architecture diagram">
+    <defs>
+     <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b8cff"/><stop offset="1" stop-color="#8b7bff"/></linearGradient>
+     <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#7d8aa6"/></marker>
+    </defs>
+    <g font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="13" text-anchor="middle">
+     <rect x="20" y="30" width="200" height="72" rx="12" fill="var(--card2)" stroke="var(--border)"/>
+     <text x="120" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="Browser" data-en="Browser">Browser</text>
+     <text x="120" y="82" fill="var(--muted)" font-size="11.5" data-zh="Plain HTML / CSS / JS + noVNC" data-en="Plain HTML / CSS / JS + noVNC">Plain HTML / CSS / JS + noVNC</text>
+
+     <rect x="270" y="30" width="200" height="72" rx="12" fill="var(--card2)" stroke="var(--accent)"/>
+     <text x="370" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="HTTP server" data-en="HTTP server">HTTP server</text>
+     <text x="370" y="82" fill="var(--muted)" font-size="11.5">server.py · :58888</text>
+
+     <rect x="520" y="30" width="200" height="72" rx="12" fill="var(--card2)" stroke="var(--border)"/>
+     <text x="620" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="core/ business layer" data-en="core/ business layer">core/ business layer</text>
+     <text x="620" y="82" fill="var(--muted)" font-size="11.5" data-zh="13 stdlib-only modules" data-en="13 stdlib-only modules">13 stdlib-only modules</text>
+
+     <rect x="770" y="30" width="170" height="72" rx="12" fill="var(--card2)" stroke="var(--border)"/>
+     <text x="855" y="60" fill="var(--fg)" font-size="15" font-weight="700" data-zh="VMware CLI" data-en="VMware CLI">VMware CLI</text>
+     <text x="855" y="82" fill="var(--muted)" font-size="11.5">vmrun / vmcli / vdiskmanager</text>
+
+     <line x1="222" y1="66" x2="266" y2="66" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+     <line x1="472" y1="66" x2="516" y2="66" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+     <line x1="722" y1="66" x2="766" y2="66" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+
+     <rect x="270" y="160" width="450" height="104" rx="12" fill="url(#g1)" opacity=".12" stroke="url(#g1)"/>
+     <text x="495" y="188" fill="var(--fg)" font-size="14" font-weight="700" data-zh="On-demand ports &amp; channels" data-en="On-demand ports & channels">On-demand ports &amp; channels</text>
+     <text x="495" y="212" fill="var(--muted)" font-size="12" data-zh="VNC 5900–5959: allocated on power-on, released on power-off" data-en="VNC 5900–5959: allocated on power-on, released on power-off">VNC 5900–5959: allocated on power-on, released on power-off</text>
+     <text x="495" y="234" fill="var(--muted)" font-size="12" data-zh="WebSocket reuses 58888 · identity callbacks on 58889" data-en="WebSocket reuses 58888 · identity callbacks on 58889">WebSocket reuses 58888 · identity callbacks on 58889</text>
+     <line x1="370" y1="104" x2="370" y2="156" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+     <line x1="620" y1="104" x2="620" y2="156" stroke="#7d8aa6" stroke-width="2" marker-end="url(#ar)"/>
+    </g>
+   </svg>
+  </div>
+  <p class="note" data-zh="Code and data are separate: core/, web/, server.py and runtime/ ship; data/, seeds/, logs/ and vms/ are created on first launch and are not committed."
+     data-en="Code and data are separate: core/, web/, server.py and runtime/ ship; data/, seeds/, logs/ and vms/ are created on first launch and are not committed.">Code and data are separate: core/, web/, server.py and runtime/ ship; data/, seeds/, logs/ and vms/ are created on first launch and are not committed.</p>
+ </div>
+</section>
+
+<section id="start">
+ <div class="wrap">
+  <h2 data-zh="Quick Start" data-en="Quick Start">Quick Start</h2>
+  <p class="sub" data-zh="Three steps from cloning to a running console" data-en="Three steps from cloning to a running console">Three steps from cloning to a running console</p>
+<pre><span class="c"># 1. clone（无需安装 Python / no Python install needed）</span>
+git clone https://github.com/Catllx/VMForge-Studio.git
+cd VMForge-Studio
+
+<span class="c"># 2. 双击 run.bat，或命令行启动 / double-click run.bat, or:</span>
+runtime\python.exe server.py --port 58888
+
+<span class="c"># 3. 浏览器打开并登录 / open the browser and sign in</span>
+<span class="c">#    http://127.0.0.1:58888/login   admin / qwe123R!</span>
+
+<span class="c"># 可选：首次部署自检 / optional preflight check</span>
+setup.bat</pre>
+  <div class="two" style="margin-top:18px">
+   <div class="box">
+    <h3 data-zh="Prerequisites" data-en="Prerequisites">Prerequisites</h3>
+    <ul>
+     <li data-zh="Windows + VMware Workstation Pro 17+" data-en="Windows + VMware Workstation Pro 17+">Windows + VMware Workstation Pro 17+</li>
+     <li data-zh="At least one VM successfully powered on once" data-en="At least one VM successfully powered on once">At least one VM successfully powered on once</li>
+     <li data-zh="No internet, no database, no pip" data-en="No internet, no database, no pip">No internet, no database, no pip</li>
+    </ul>
+   </div>
+   <div class="box warnbox">
+    <h3 data-zh="Security note" data-en="Security note">Security note</h3>
+    <ul>
+     <li data-zh="Binds 0.0.0.0:58888; same-network devices can reach it" data-en="Binds 0.0.0.0:58888; same-network devices can reach it">Binds 0.0.0.0:58888; same-network devices can reach it</li>
+     <li data-zh="Change the default password immediately after first login" data-en="Change the default password immediately after first login">Change the default password immediately after first login</li>
+     <li data-zh="Restrict the port with a firewall; do not expose it on sensitive machines" data-en="Restrict the port with a firewall; do not expose it on sensitive machines">Restrict the port with a firewall; do not expose it on sensitive machines</li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="compat">
+ <div class="wrap">
+  <h2 data-zh="Portability &amp; Compatibility" data-en="Portability & Compatibility">Portability &amp; Compatibility</h2>
+  <p class="sub" data-zh="A general-purpose product: not tied to the author&#x27;s machine, subnet or drive letters · Dev environment marked for reference" data-en="A general-purpose product: not tied to the author's machine, subnet or drive letters · Dev environment marked for reference">A general-purpose product: not tied to the author's machine, subnet or drive letters · Dev environment marked for reference</p>
+  <div class="two">
+   <div class="box">
+    <h3 data-zh="Author&#x27;s dev environment (example, not a requirement)" data-en="Author's dev environment (example, not a requirement)">Author's dev environment (example, not a requirement)</h3>
+    <ul>
+     <li data-zh="Windows + VMware Workstation Pro 26.0.1 (also tested on 17.x)" data-en="Windows + VMware Workstation Pro 26.0.1 (also tested on 17.x)">Windows + VMware Workstation Pro 26.0.1 (also tested on 17.x)</li>
+     <li data-zh="Bundled portable Python 3.13.14 · stdlib only" data-en="Bundled portable Python 3.13.14 · stdlib only">Bundled portable Python 3.13.14 · stdlib only</li>
+     <li data-zh="VMnet8 NAT 192.168.88.0/24 (example subnet)" data-en="VMnet8 NAT 192.168.88.0/24 (example subnet)">VMnet8 NAT 192.168.88.0/24 (example subnet)</li>
+     <li data-zh="20 CPU cores / 31.7 GB RAM · real Chrome render regressions" data-en="20 CPU cores / 31.7 GB RAM · real Chrome render regressions">20 CPU cores / 31.7 GB RAM · real Chrome render regressions</li>
+     <li data-zh="Service 0.0.0.0:58888 · identity callback 58889" data-en="Service 0.0.0.0:58888 · identity callback 58889">Service 0.0.0.0:58888 · identity callback 58889</li>
+    </ul>
+   </div>
+   <div class="box">
+    <h3 data-zh="Works on other subnets (28/28 checks)" data-en="Works on other subnets (28/28 checks)">Works on other subnets (28/28 checks)</h3>
+    <ul>
+     <li data-zh="192.168.11.0/24, 172.16.5.0/24, 10.20.30.0/24, 172.16.0.0/16 all pass" data-en="192.168.11.0/24, 172.16.5.0/24, 10.20.30.0/24, 172.16.0.0/16 all pass">192.168.11.0/24, 172.16.5.0/24, 10.20.30.0/24, 172.16.0.0/16 all pass</li>
+     <li data-zh="Subnet / mask / gateway / host read dynamically from local vmnetdhcp.conf" data-en="Subnet / mask / gateway / host read dynamically from local vmnetdhcp.conf">Subnet / mask / gateway / host read dynamically from local vmnetdhcp.conf</li>
+     <li data-zh="Foreign IP ranges are rejected with a subnet-specific example" data-en="Foreign IP ranges are rejected with a subnet-specific example">Foreign IP ranges are rejected with a subnet-specific example</li>
+     <li data-zh="Leave blank to auto-pick free IPs starting at .10" data-en="Leave blank to auto-pick free IPs starting at .10">Leave blank to auto-pick free IPs starting at .10</li>
+     <li data-zh="Replace values marked example with your actual subnet" data-en="Replace values marked example with your actual subnet">Replace values marked example with your actual subnet</li>
+    </ul>
+   </div>
+  </div>
+  <div class="box" style="margin-top:18px">
+   <h3 data-zh="10 verified ISOs (unattended) and steps needing a human" data-en="10 verified ISOs (unattended) and steps needing a human">10 verified ISOs (unattended) and steps needing a human</h3>
+   <p style="font-size:13.5px;color:var(--muted);margin:0 0 10px" data-zh="Ubuntu 24.04/26.04 (Autoinstall), Debian 13 (preseed + automatic GRUB injection), Rocky 9/10, AlmaLinux 9/10, openEuler 24.03, Kylin V10 SP3/V11 (Kickstart) all passed real installs. Still manual: the first-run wizard, installing unknown ISOs, Windows installs, guest-channel features without VMware Tools, and DHCP reservations needing admin rights."
+      data-en="Ubuntu 24.04/26.04 (Autoinstall), Debian 13 (preseed + automatic GRUB injection), Rocky 9/10, AlmaLinux 9/10, openEuler 24.03, Kylin V10 SP3/V11 (Kickstart) all passed real installs. Still manual: the first-run wizard, installing unknown ISOs, Windows installs, guest-channel features without VMware Tools, and DHCP reservations needing admin rights.">Ubuntu 24.04/26.04 (Autoinstall), Debian 13 (preseed + automatic GRUB injection), Rocky 9/10, AlmaLinux 9/10, openEuler 24.03, Kylin V10 SP3/V11 (Kickstart) all passed real installs. Still manual: the first-run wizard, installing unknown ISOs, Windows installs, guest-channel features without VMware Tools, and DHCP reservations needing admin rights.</p>
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/opensource/COMPATIBILITY.md" data-zh="See the full bilingual table, dev environment and example conventions" data-en="See the full bilingual table, dev environment and example conventions">See the full bilingual table, dev environment and example conventions</a>
+  </div>
+ </div>
+</section>
+
+<section id="license">
+ <div class="wrap">
+  <h2 data-zh="License" data-en="License">License</h2>
+  <p class="sub" data-zh="Modify freely, commercial use prohibited" data-en="Modify freely, commercial use prohibited">Modify freely, commercial use prohibited</p>
+  <div class="box">
+   <p style="margin:0 0 10px;font-size:14px" data-zh="Licensed under the PolyForm Noncommercial License 1.0.0: modification, redistribution and derivative works are freely allowed; all commercial use is prohibited without written permission from the author. Under the OSI definition, a noncommercial-only license is not approved open source — the accurate term is source-available."
+      data-en="Licensed under the PolyForm Noncommercial License 1.0.0: modification, redistribution and derivative works are freely allowed; all commercial use is prohibited without written permission from the author. Under the OSI definition, a noncommercial-only license is not approved open source — the accurate term is source-available.">Licensed under the PolyForm Noncommercial License 1.0.0: modification, redistribution and derivative works are freely allowed; all commercial use is prohibited without written permission from the author. Under the OSI definition, a noncommercial-only license is not approved open source — the accurate term is source-available.</p>
+   <p style="margin:0;font-size:13px;color:var(--muted)" data-zh="The bundled runtime/ (PSF License) and web/novnc/ (MPL 2.0) keep their own licenses. See LICENSE and NOTICE.md."
+      data-en="The bundled runtime/ (PSF License) and web/novnc/ (MPL 2.0) keep their own licenses. See LICENSE and NOTICE.md.">The bundled runtime/ (PSF License) and web/novnc/ (MPL 2.0) keep their own licenses. See LICENSE and NOTICE.md.</p>
+  </div>
+ </div>
+</section>
+</main>
+
+<footer>
+ <div class="wrap">
+  <div class="flinks">
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/README.md" data-zh="Main README" data-en="Main README">Main README</a>
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/opensource/FEATURES.md" data-zh="Feature tour" data-en="Feature tour">Feature tour</a>
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/opensource/DEVELOPMENT.md" data-zh="Developer guide" data-en="Developer guide">Developer guide</a>
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/opensource/README.md" data-zh="Publishing guide" data-en="Publishing guide">Publishing guide</a>
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/LICENSE" data-zh="License" data-en="License">License</a>
+   <a href="https://github.com/Catllx/VMForge-Studio/blob/main/NOTICE.md" data-zh="Notice" data-en="Notice">Notice</a>
+  </div>
+  <div data-zh="VMForge Studio 2.0.0 · Not affiliated with or endorsed by VMware / Broadcom; VMware Workstation is a trademark of its respective owner. Repository: github.com/Catllx/VMForge-Studio"
+       data-en="VMForge Studio 2.0.0 · Not affiliated with or endorsed by VMware / Broadcom; VMware Workstation is a trademark of its respective owner. Repository: github.com/Catllx/VMForge-Studio">VMForge Studio 2.0.0 · Not affiliated with or endorsed by VMware / Broadcom; VMware Workstation is a trademark of its respective owner. Repository: github.com/Catllx/VMForge-Studio</div>
+ </div>
+</footer>
+
+<div id="lb" aria-hidden="true"><span class="x" id="lbx">&times;</span><img id="lbi" src="" alt=""></div>
+
+<script>
+(function(){
+  var root=document.documentElement, lang='en', theme='dark';
+  lang = 'en';
+  try{ theme = localStorage.getItem('vmforge-site-theme') || 'dark'; }catch(e){}
+
+  function applyLang(){
+    document.querySelectorAll('[data-zh]').forEach(function(el){
+      var v = el.getAttribute('data-en') || el.getAttribute('data-zh');
+      // When the element has child elements, replace only its first text node so children survive.
+      if (el.children.length && el.firstChild && el.firstChild.nodeType === 3) {
+        el.firstChild.nodeValue = v;
+      } else {
+        el.textContent = v;
+      }
+    });
+    root.lang = 'en';
+    document.title = 'VMForge Studio — Local Virtualization Console';
+    document.getElementById('themeBtn').textContent = (theme==='light') ? 'Dark' : 'Light';
+  }
+  function applyTheme(){
+    root.classList.toggle('light', theme==='light');
+    try{ localStorage.setItem('vmforge-site-theme', theme); }catch(e){}
+    applyLang();
+  }
+  document.getElementById('themeBtn').addEventListener('click', function(){
+    theme = (theme==='light') ? 'dark' : 'light';
+    applyTheme();
+  });
+  applyTheme();
+
+  var lb=document.getElementById('lb'), lbi=document.getElementById('lbi');
+  document.querySelectorAll('.shot img').forEach(function(img){
+    img.addEventListener('click', function(){ lbi.src=img.src; lb.classList.add('on'); lb.setAttribute('aria-hidden','false'); });
+  });
+  function close(){ lb.classList.remove('on'); lb.setAttribute('aria-hidden','true'); lbi.src=''; }
+  lb.addEventListener('click', close);
+  document.getElementById('lbx').addEventListener('click', close);
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') close(); });
+})();
+</script>
+</body>
+</html>
