@@ -13,7 +13,7 @@
 | 简体中文 | English |
 |---|---|
 | **功能介绍（含截图）**：[opensource/FEATURES.md](opensource/FEATURES.md) | **Feature tour (with screenshots)**: [opensource/FEATURES.md](opensource/FEATURES.md) |
-| **可视化展示页**：[index.html](index.html)，可直接用 GitHub Pages 发布 | **Visual showcase**: [index.html](index.html), publishable via GitHub Pages |
+| **在线展示页**：<https://catllx.github.io/VMForge-Studio/> · [英文版](https://catllx.github.io/VMForge-Studio/index-en.html) · 源码 [index.html](index.html) | **Live showcase**: <https://catllx.github.io/VMForge-Studio/> · [English version](https://catllx.github.io/VMForge-Studio/index-en.html) · source [index.html](index.html) |
 | **二开说明**：[opensource/DEVELOPMENT.md](opensource/DEVELOPMENT.md) · **发布指南**：[opensource/README.md](opensource/README.md) | **Developer guide**: [opensource/DEVELOPMENT.md](opensource/DEVELOPMENT.md) · **Publishing guide**: [opensource/README.md](opensource/README.md) |
 | 本文件采用**中英对照**：每个小节标题、表格单元与说明均同时给出中文与英文；代码、路径与命令保持原样。 | This document is **bilingual**: section titles, table cells and descriptions are given in both Chinese and English; code, paths and commands stay as-is. |
 
@@ -224,7 +224,8 @@ EN: All shots live in [opensource/screenshots/](opensource/screenshots/), coveri
 <install-dir>\
 ├─ LICENSE / NOTICE.md     # 许可证 / 版权与许可说明 · license & plain-language notice
 ├─ .gitignore / .gitattributes   # 提交规则 / 二进制保护 · ignore rules & binary protection
-├─ index.html              # GitHub Pages 展示页 · landing page for GitHub Pages
+├─ index.html              # GitHub Pages 展示页（自带中英切换）· landing page with zh/en toggle
+├─ index-en.html           # 独立英文展示页 · standalone English showcase
 ├─ opensource\             # 功能介绍 / 二开说明 / 截图 / 发布指南 · showcase kit
 ├─ run.bat / stop.bat      # 启动 / 停止管理服务 · start / stop the service
 ├─ setup.bat               # 首次部署自检 · first-run preflight check
