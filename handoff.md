@@ -102,7 +102,7 @@
 | `netconf.py` | DHCP 保留增删、`ensure_pool()`、`restart_dhcp()`、`leases()`、`used_ips()`、`ip_owners()`、`probe_alive()`、`ip_status()` |
 | `provision.py` | 批量编排：`create_batch`、`batch_power`、`batch_snapshot`、`batch_delete(concurrency=5)`、看门狗、`net_info()`、`parse_ip_range()`、`find_free_ips()`、Debian 自动 GRUB 注入；`_skip_boot_thread()` 开机后自动选中 Anaconda Install 项；`waitInstall` 以「装好的系统首次启动回调宿主机 + SSH 22 可连」判定安装完成（记录真实 `installSeconds`） |
 | `reset.py` | 一键重置：`preview(level)` 影响清单 + 一次性 token，`execute()` 清历史 / 删全部 VM；保留账号与 settings |
-| `unattend.py` | `detect_iso()` 按 ISO 文件名识别 family；`build_kickstart()` / `build_autoinstall()` / `build_preseed()` / `build_seed_iso()`；`sha512_crypt()` 纯标准库实现；纯标准库 ISO9660 GRUB 解析 `parse_grub_menu()` / `boot_menu_plan()`（判断菜单默认项、是否带 `rd.live.check`、需按几次 ↑） |
+| `unattend.py` | `detect_iso()` 按 ISO 文件名识别 family；`build_kickstart()` / `build_autoinstall()` / `build_preseed()` / `build_seed_iso()`；`sha512_crypt()` 纯标准库实现；纯标准库 ISO9660 GRUB 解析 `parse_grub_menu()` / `boot_menu_plan()`（判断菜单默认项、是否带 `rd.live.check`、需按几次 ↑）；Ubuntu autoinstall 用 `apt.disable_suites: [security]` 跳过安装期安全更新下载，`_restore_security_cmd()` 在 `late-commands` 里按发行代号把 security 源写回 |
 | `vmops.py` | `.vmx` 读写、VM 列表、运行态快照、`check_tools()`、电源/快照/磁盘/克隆/删除、截图与屏幕像素探测、guest IP/SSH/命令执行、VNC 端口分配与释放；`skip_boot_menu()`（原生 VNC 键盘跳过安装盘 GRUB 60 秒等待/自检）、`_run_steps()`（多步合并为内联脚本，**一次 vmrun** `runScriptInGuest` + URL-safe base64 回调 `:58889/api/exec/report`，失败回退文件取回；单台实测 1.9～2.5 秒）；`api_guest` 批量执行命令并发 6 |
 | `winutil.py` | `move_to_recycle()`（`SHFileOperationW`）、`empty_recycle_bin()` |
 | `rfb.py` | 极简 RFB/VNC 客户端与 DES challenge-response |
@@ -115,7 +115,7 @@
 | `index.html` / `login.html` | 主界面（任务中心、设置、重置弹窗、banner）与登录页 |
 | `app.js` | API 封装（`api(path, body, method)`，`credentials:'same-origin'`，401 跳登录）、`load()`、`render()`、`renderEnvIssues()`、`showBanner()`、重置流程、`i18n:change` 事件、`RESET_LABELS` |
 | `i18n.js` | 中英字典 + `MutationObserver`（同时观察 `document.body` 与 `document.head`）、`EXCLUDE` 排除运行数据节点、`data-i18n-zh-*` 还原、`setLang()`、`localStorage['vmforge-lang']` |
-| `style.css` | 亮暗主题 CSS 变量、抽屉/任务中心宽度、`.banner` / `.banner.err`、`.rp`、`.jobcard` |
+| `style.css` | 亮暗主题 CSS 变量、抽屉/任务中心宽度、`.banner` / `.banner.err`、`.rp`、`.jobcard`；`tbody tr:hover` 悬停整行高亮（深色 rgba(90,150,255,.3) / 浅色 rgba(47,111,228,.2)）+ 左侧 4px 强调线，深浅主题均已覆盖 |
 | `novnc/` | noVNC 1.5 静态资源（含 `LICENSE.txt`，MPL 2.0） |
 
 ### 4.4 数据文件（都不进 git）

@@ -129,10 +129,15 @@ thead th {
   padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap;
 }
 tbody td { padding: 9px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
-tbody tr { transition: background .12s; }
-tbody tr:hover { background: #151920; }
+tbody tr { transition: background .12s, box-shadow .12s; }
+/* 悬停整行高亮 + 左侧强调线，方便在多台机器里快速定位当前鼠标所在的行 */
+tbody tr:hover {
+  background: rgba(90, 150, 255, .3);
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+tbody tr:hover td { color: var(--text); }
 tbody tr.sel { background: rgba(77, 141, 255, .07); }
-tbody tr.sel:hover { background: rgba(77, 141, 255, .1); }
+tbody tr.sel:hover { background: rgba(90, 150, 255, .38); box-shadow: inset 4px 0 0 var(--accent); }
 
 td.name { font-weight: 600; color: var(--text); }
 td.name .sub { display: block; font-weight: 400; font-size: 11.5px; color: var(--text-mute); margin-top: 2px; }
@@ -354,9 +359,12 @@ body.light {
   --red: #d13d3d;
 }
 body.light .topbar { background: linear-gradient(180deg, #ffffff, #f7f9fc); }
-body.light tbody tr:hover { background: #f6f8fc; }
+body.light tbody tr:hover {
+  background: rgba(47, 111, 228, .2);
+  box-shadow: inset 4px 0 0 var(--accent);
+}
 body.light tbody tr.sel { background: rgba(47, 111, 228, .06); }
-body.light tbody tr.sel:hover { background: rgba(47, 111, 228, .09); }
+body.light tbody tr.sel:hover { background: rgba(47, 111, 228, .28); box-shadow: inset 4px 0 0 var(--accent); }
 body.light .badge.running { color: #128a45; background: rgba(23, 153, 79, .1); }
 body.light .badge.suspended { color: #a86a12; background: rgba(185, 118, 26, .1); }
 body.light .badge.off { color: #6b7789; background: rgba(107, 119, 137, .1); }

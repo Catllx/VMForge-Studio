@@ -1,4 +1,5 @@
 """无人值守安装：识别 ISO 发行版，生成 kickstart / autoinstall / preseed，并制作 seed ISO。"""
+import base64
 import os
 import re
 import shutil
@@ -216,6 +217,43 @@ systemctl restart sshd 2>/dev/null || service sshd restart 2>/dev/null || true
 
 
 # ---------------- Ubuntu autoinstall（subiquity） ----------------
+# 安装阶段禁用 security 源后，subiquity 就不会联网下载几十个安全更新包（这是 Ubuntu
+# 比 RHEL 系慢十几分钟的主因）。但这个"禁用"是 curtin 写进目标系统 sources 的，
+# 装完若不恢复，用户以后 apt update 也拿不到安全补丁。装完用下面的脚本按发行代号
+# 动态把 security 源写回，兼容旧 sources.list 和 24.04+ 的 deb822 ubuntu.sources。
+_RESTORE_SECURITY_SH = r"""#!/bin/sh
+f=/etc/os-release
+codename=""
+[ -f "$f" ] && . "$f" 2>/dev/null
+codename="${VERSION_CODENAME:-${UBUNTU_CODENAME:-}}"
+[ -n "$codename" ] || exit 0
+u=/etc/apt/sources.list.d/ubuntu.sources
+if [ -f "$u" ]; then
+  grep -qi -- "-security" "$u" 2>/dev/null && exit 0
+  cat >> "$u" <<EOF
+
+Types: deb
+URIs: http://security.ubuntu.com/ubuntu/
+Suites: ${codename}-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+else
+  l=/etc/apt/sources.list
+  [ -f "$l" ] || exit 0
+  grep -qi -- "-security" "$l" 2>/dev/null && exit 0
+  printf '\ndeb http://security.ubuntu.com/ubuntu/ %s-security main restricted universe multiverse\n' "$codename" >> "$l"
+fi
+exit 0
+"""
+
+
+def _restore_security_cmd():
+    """late-commands 用的一条命令：在目标系统里恢复 Ubuntu security 源。"""
+    b64 = base64.b64encode(_RESTORE_SECURITY_SH.encode("utf-8")).decode("ascii")
+    return "curtin in-target -- sh -c 'echo %s | base64 -d | sh'" % b64
+
+
 def build_autoinstall(p):
     ip, cidr, gw, dns = p["ip"], p["cidr"], p["gateway"], p["dns"]
     mac = p["mac"]
@@ -258,6 +296,10 @@ autoinstall:
     hostname: {host}
     username: {user}
     password: "{hashed}"
+  apt:
+    # 安装阶段不要下载安全更新：这是 Ubuntu 装机慢十几分钟的主因。
+    # 装完由下面的 late-command 把 security 源写回，后续 apt update 正常拿补丁。
+    disable_suites: [security]
   packages:
 {pkgs}  storage:
     layout:
@@ -271,6 +313,7 @@ autoinstall:
     - curtin in-target -- systemctl enable ssh
 {tools_cmd}    - curtin in-target -- sh -c 'echo "{user} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/90-{user}'
     - curtin in-target -- sh -c 'chmod 440 /etc/sudoers.d/90-{user}'
+    - {restore_security}
 {firstboot_cmds}
   user-data:
     disable_root: true
@@ -288,6 +331,7 @@ autoinstall:
         pkgs=pkgs,
         tools_cmd=tools_cmd,
         netplan=netplan,
+        restore_security=_restore_security_cmd(),
         firstboot_cmds="\n".join("    - " + c for c in identity.autoinstall_late_commands(
             p.get("installToken", ""), p.get("reportUrl", ""))),
     )
