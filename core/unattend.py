@@ -254,36 +254,150 @@ def _restore_security_cmd():
     return "curtin in-target -- sh -c 'echo %s | base64 -d | sh'" % b64
 
 
+def _write_target_netplan_cmd(content):
+    """late-commands 用的一条命令：把目标系统真实 netplan 写入 /etc/netplan。
+
+    安装阶段 autoinstall 的 network 段留空以跳过在线更新；目标系统真正的 IP 在装完
+    首次启动才需要，这里提前把配置写进目标文件系统，首次启动时 networkd/netplan 读取生效。
+    """
+    b64 = base64.b64encode(content.encode("utf-8")).decode("ascii")
+    return ("curtin in-target -- sh -c 'mkdir -p /etc/netplan && "
+            "echo %s | base64 -d > /etc/netplan/99-vmforge.yaml && "
+            "chmod 600 /etc/netplan/99-vmforge.yaml'" % b64)
+
+
+# 安装阶段断网后，open-vm-tools/curl/chrony 不在 ISO 里装不上。首次启动联网后由
+# 这个脚本补装：等网络 → 恢复 apt 源 → apt-get install（只装缺失的）→ 忽略失败。
+_FIRSTBOOT_PKGS_SH = r"""#!/bin/sh
+# vmforge-firstboot-pkgs —— 首次启动补装安装阶段离线时装不了的包
+LOG=/var/log/vmforge-firstboot-pkgs.log
+STATE=/var/lib/vmforge
+mkdir -p "$STATE"
+exec >>"$LOG" 2>&1
+[ -f "$STATE/firstboot-pkgs-done" ] && { echo "already done"; exit 0; }
+echo "=== $(date '+%F %T') firstboot pkgs start ==="
+for i in $(seq 1 45); do
+  ip -4 addr show scope global 2>/dev/null | grep -q "inet " && break
+  sleep 2
+done
+ip -4 addr show scope global 2>/dev/null | grep -q "inet " || { echo "no network, exit"; exit 0; }
+# 恢复 security 源（安装阶段的 disable_suites 只作用于安装期）
+f=/etc/os-release; codename=""
+[ -f "$f" ] && . "$f" 2>/dev/null
+codename="${VERSION_CODENAME:-${UBUNTU_CODENAME:-}}"
+u=/etc/apt/sources.list.d/ubuntu.sources
+if [ -f "$u" ] && [ -n "$codename" ] && ! grep -qi -- "-security" "$u" 2>/dev/null; then
+  cat >> "$u" <<EOF
+
+Types: deb
+URIs: http://security.ubuntu.com/ubuntu/
+Suites: ${codename}-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+fi
+export DEBIAN_FRONTEND=noninteractive
+missing=""
+for p in __PKGS__; do
+  dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing="$missing $p"
+done
+if [ -n "$missing" ]; then
+  echo "installing:$missing"
+  apt-get update -qq >/dev/null 2>&1
+  apt-get install -y -qq $missing >/dev/null 2>&1 || echo "apt install failed (non-fatal)"
+fi
+# tools 装好后启动服务，保证后续 guest 快通道可用
+if dpkg-query -W -f='${Status}' open-vm-tools 2>/dev/null | grep -q "install ok installed"; then
+  systemctl enable open-vm-tools >/dev/null 2>&1 || true
+  systemctl start open-vm-tools >/dev/null 2>&1 || true
+fi
+echo "=== $(date '+%F %T') firstboot pkgs done ==="
+touch "$STATE/firstboot-pkgs-done"
+exit 0
+"""
+
+
+def _firstboot_pkgs_cmd(pkgs):
+    """late-commands：把补装脚本注入目标系统并建 systemd oneshot 服务（首次启动执行）。"""
+    sh = _FIRSTBOOT_PKGS_SH.replace("__PKGS__", " ".join(pkgs))
+    b64 = base64.b64encode(sh.encode("utf-8")).decode("ascii")
+    unit = """[Unit]
+Description=VMForge firstboot package install
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vmforge-firstboot-pkgs
+
+[Install]
+WantedBy=multi-user.target
+"""
+    ub64 = base64.b64encode(unit.encode("utf-8")).decode("ascii")
+    return [
+        "curtin in-target -- sh -c 'echo %s | base64 -d > /usr/local/sbin/vmforge-firstboot-pkgs && chmod 755 /usr/local/sbin/vmforge-firstboot-pkgs'" % b64,
+        "curtin in-target -- sh -c 'echo %s | base64 -d > /etc/systemd/system/vmforge-firstboot-pkgs.service'" % ub64,
+        "curtin in-target -- systemctl enable vmforge-firstboot-pkgs.service",
+    ]
+
+
 def build_autoinstall(p):
     ip, cidr, gw, dns = p["ip"], p["cidr"], p["gateway"], p["dns"]
     mac = p["mac"]
-    if ip:
-        ns_list = ", ".join(['"%s"' % x.strip() for x in str(dns).replace(" ", ",").split(",") if x.strip()])
-        netplan = """        set-name: eth0
-        match:
-          macaddress: "%s"
-        dhcp4: false
-        addresses: ["%s"]
-        routes:
-          - to: default
-            via: "%s"
-        nameservers:
-          addresses: [%s]""" % (mac, cidr, gw, ns_list)
-    else:
-        netplan = """        set-name: eth0
-        match:
-          macaddress: "%s"
-        dhcp4: true""" % mac
-
     hashed = sha512_crypt(p["userPassword"])
     root_hashed = sha512_crypt(p["rootPassword"])
     tools = p.get("installTools", False)
-    # openssh-server 装进目标系统；不再用 ssh.install-server（那会让安装器自己起 sshd，
-    # 22 端口提前可连，就被误判为"系统装好了"）
-    pkgs = "    - openssh-server\n    - chrony\n    - curl\n"
+
+    # 目标系统真正的网络配置（首次启动生效）。安装阶段 autoinstall.network 留空是
+    # 为了让 subiquity 判定 has_network=False、跳过在线更新下载（这就是"断网装"的快）。
+    if ip:
+        ns_list = ", ".join(['"%s"' % x.strip() for x in str(dns).replace(" ", ",").split(",") if x.strip()])
+        target_netplan = """network:
+  version: 2
+  ethernets:
+    eth0:
+      match:
+        macaddress: "%s"
+      set-name: eth0
+      dhcp4: false
+      addresses: ["%s"]
+      routes:
+        - to: default
+          via: "%s"
+      nameservers:
+        addresses: [%s]
+""" % (mac, cidr, gw, ns_list)
+    else:
+        target_netplan = """network:
+  version: 2
+  ethernets:
+    eth0:
+      match:
+        macaddress: "%s"
+      set-name: eth0
+      dhcp4: true
+""" % mac
+    write_netplan = _write_target_netplan_cmd(target_netplan)
+
+    # 安装阶段只从 ISO 装 openssh-server（ISO 内置，能离线装）。open-vm-tools/curl/chrony
+    # 不在 ISO 里，断网时装不上，改为首次启动联网后补装 —— 这样安装阶段彻底不联网，最快。
+    deferred = ["curl", "chrony"]
     if tools:
-        pkgs = "    - open-vm-tools\n" + pkgs
-    tools_cmd = "    - curtin in-target -- systemctl enable open-vm-tools\n" if tools else ""
+        deferred.append("open-vm-tools")
+    firstboot_pkg_cmds = _firstboot_pkgs_cmd(deferred)
+
+    # 目标系统首次启动联网后恢复 security 源，供用户日后手动 apt update 拿补丁。
+    # 安装阶段断网 → 无需 disable_suites；这里只需保证目标系统源是完整的。
+    late = []
+    late.append("    - curtin in-target -- systemctl enable ssh")
+    late.append("    - " + write_netplan)
+    late.append("    - curtin in-target -- sh -c 'echo \"{user} ALL=(ALL) NOPASSWD:ALL\" > /etc/sudoers.d/90-{user}'".format(user=p["user"]))
+    late.append("    - curtin in-target -- sh -c 'chmod 440 /etc/sudoers.d/90-{user}'".format(user=p["user"]))
+    late.append("    - " + _restore_security_cmd())
+    late += ["    - " + c for c in firstboot_pkg_cmds]
+    late += ["    - " + c for c in identity.autoinstall_late_commands(
+        p.get("installToken", ""), p.get("reportUrl", ""))]
+
     return """#cloud-config
 autoinstall:
   version: 1
@@ -296,25 +410,19 @@ autoinstall:
     hostname: {host}
     username: {user}
     password: "{hashed}"
-  apt:
-    # 安装阶段不要下载安全更新：这是 Ubuntu 装机慢十几分钟的主因。
-    # 装完由下面的 late-command 把 security 源写回，后续 apt update 正常拿补丁。
-    disable_suites: [security]
-  packages:
-{pkgs}  storage:
-    layout:
-      name: direct
+  # 关键：安装阶段不给网卡配地址 → 没有默认路由 → subiquity 判定 has_network=False，
+  # 跳过 mirror 探测/OEM 元包/在线更新下载。目标系统 IP 由 late-commands 写入，
+  # 首次启动才生效，因此回调与 SSH 不受影响。
   network:
     version: 2
-    ethernets:
-      eth0:
-{netplan}
+    ethernets: {{}}
+  packages:
+    - openssh-server
+  storage:
+    layout:
+      name: direct
   late-commands:
-    - curtin in-target -- systemctl enable ssh
-{tools_cmd}    - curtin in-target -- sh -c 'echo "{user} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/90-{user}'
-    - curtin in-target -- sh -c 'chmod 440 /etc/sudoers.d/90-{user}'
-    - {restore_security}
-{firstboot_cmds}
+{late_cmds}
   user-data:
     disable_root: true
     chpasswd:
@@ -326,14 +434,8 @@ autoinstall:
         host=p["hostname"],
         user=p["user"],
         hashed=hashed,
-        rootpw=p["rootPassword"],
         userpw=p["userPassword"],
-        pkgs=pkgs,
-        tools_cmd=tools_cmd,
-        netplan=netplan,
-        restore_security=_restore_security_cmd(),
-        firstboot_cmds="\n".join("    - " + c for c in identity.autoinstall_late_commands(
-            p.get("installToken", ""), p.get("reportUrl", ""))),
+        late_cmds="\n".join(late),
     )
 
 
