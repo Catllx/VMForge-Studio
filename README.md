@@ -1,5 +1,11 @@
 # VMForge Studio
 
+> **在线展示页**：<https://catllx.github.io/VMForge-Studio/> · **英文版**：<https://catllx.github.io/VMForge-Studio/index-en.html>  
+> **Live showcase**: <https://catllx.github.io/VMForge-Studio/> · **English**: <https://catllx.github.io/VMForge-Studio/index-en.html>
+
+> **中文**：本人是运维工程师而非开发，代码全由 AI 生成，仅做功能验收、未做代码审阅，所以使用了这样的开源协议，若不介意，欢迎任意取用与二开，无需联系作者获得书面同意。  
+> **EN**: I'm in ops, not a dev — all code here is AI-generated, with feature-level acceptance only and no code review; that's why I chose this license. If that's fine with you, use and modify it freely, with no need to contact the author for written permission.
+
 > **本地 VMware Workstation 虚拟化控制台 / Local VMware Workstation Console**
 > **2.0.0** · 纯 Python 标准库 / Pure Python stdlib · 零第三方依赖 / No third-party dependencies · 无需数据库 / No database · 内置绿色版 Python / Bundled portable Python
 
@@ -16,9 +22,6 @@
 | **在线展示页**：<https://catllx.github.io/VMForge-Studio/> · [英文版](https://catllx.github.io/VMForge-Studio/index-en.html) · 源码 [index.html](index.html) | **Live showcase**: <https://catllx.github.io/VMForge-Studio/> · [English version](https://catllx.github.io/VMForge-Studio/index-en.html) · source [index.html](index.html) |
 | **二开说明**：[opensource/DEVELOPMENT.md](opensource/DEVELOPMENT.md) · **发布指南**：[opensource/README.md](opensource/README.md) | **Developer guide**: [opensource/DEVELOPMENT.md](opensource/DEVELOPMENT.md) · **Publishing guide**: [opensource/README.md](opensource/README.md) |
 | 本文件采用**中英对照**：每个小节标题、表格单元与说明均同时给出中文与英文；代码、路径与命令保持原样。 | This document is **bilingual**: section titles, table cells and descriptions are given in both Chinese and English; code, paths and commands stay as-is. |
-
-> **中文**：本人是运维工程师而非开发，代码全由 AI 生成，仅做功能验收、未做代码审阅；若不介意，欢迎任意取用与二开。  
-> **EN**: I'm in ops, not a dev — all code here is AI-generated, with feature-level acceptance only and no code review. If that's fine with you, use and modify it freely.
 
 ---
 
