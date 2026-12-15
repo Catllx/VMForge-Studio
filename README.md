@@ -198,13 +198,13 @@ EN: All shots live in [opensource/screenshots/](opensource/screenshots/), coveri
 **EN**: The Debian installer does not auto-read preseed from a second CD. After power-on, the tool detects the GRUB menu over VMware's native VNC, switches to the command line, injects `linux /install.amd/vmlinuz auto=true priority=critical preseed/url=http://<host>:58888/install/preseed/<token>.cfg` → `initrd` → `boot`; the answer file is served over the built-in HTTP server under a random token. **No ISO modification, no keystrokes.** Boot parameters and callbacks use the VMnet8 host address (`hostIp`, read dynamically from the local `vmnetdhcp.conf`) with the service bound to `0.0.0.0`; NAT guests can reach `hostIp:58888/58889`, while the NAT gateway address is unreachable.
 
 **中文（装机提速与完成判定 / 2026-12）**：  
-- **跳过菜单等待与光盘自检**：Rocky / AlmaLinux / openEuler / 麒麟等 Anaconda 安装盘的 GRUB 菜单默认停 60 秒，部分默认项还是「Test this media & install …」（整盘校验多花十几秒）。工具纯标准库读取 ISO 内 `grub.cfg`，开机后经 VMware 原生 VNC 键盘按 ↑（按需）+ 回车选中「Install …」，约 9 秒即进入安装器（失败也不影响，只是退回默认等待）。  
+- **跳过菜单等待与光盘自检**：Rocky / AlmaLinux / openEuler / 麒麟等 Anaconda 安装盘的 GRUB 菜单默认停 60 秒，部分默认项还是「Test this media & install …」（整盘校验多花十几秒）。工具纯标准库读取 ISO 内 `grub.cfg`，开机后经 VMware 原生 VNC 键盘按 ↑（按需）+ 回车选中「Install …」，约 9 秒即进入安装器；Ubuntu live-server 的 GRUB 默认等 30 秒，同样自动回车（实测 13 秒内进入安装器）。失败也不影响，只是退回默认等待。  
 - **按“真正能登录”判定完成**：应答文件（kickstart `%post` / Ubuntu `late-commands` / Debian `late_command`）给目标系统注入一次性 `vmforge-install-report` systemd 服务；装好的系统重启首次启动、连上网络后回调宿主机 `http://<hostIp>:58889/api/install/report`（带 token/主机名/IP/发行版），宿主机收到回报并确认 SSH 22 真正可连才记为安装完成、写入真实耗时。不再把安装器中途提前监听 22 端口误判成“装完”；回调脚本自动在 curl / wget / python3 / bash `/dev/tcp` 中择优，不依赖单一工具。  
-- **批量 guest 操作合并往返**：批量建普通用户 / 授予 sudo / root 提权把每台的全部步骤合并为「一次上传脚本 + 一次执行 + 一次取回」，并发提高到 6，单台从 20+ 次 vmrun 往返降到 5 次。  
+- **批量 guest 操作合并往返**：建普通用户 / 授予 sudo / root 提权 / 关闭 root 登录把每台的全部步骤合成一段内联脚本，**只调用一次 vmrun**，脚本执行结果用 URL-safe base64 直接回调 `:58889/api/exec/report`（没有 curl/wget/python3 时回退到文件取回）。并发提高到 6；单台实测 1.9～2.5 秒（3 台批量 2.8～3.4 秒），原来 20+ 次 vmrun 往返需要 6～8 秒 / 6 台 71 秒；未装 open-vm-tools 时约 1 秒报错，不再挂 120 秒。  
 **EN**: 
-- **Skip boot-menu wait & media check**: Anaconda-family ISOs (Rocky / AlmaLinux / openEuler / Kylin) wait 60 s at GRUB and often default to "Test this media & install …". The tool parses `grub.cfg` from the ISO with stdlib only, then sends ↑ (if needed) + Enter over VMware's native VNC after power-on, reaching the installer in ~9 s (failure just falls back to the default wait).  
+- **Skip boot-menu wait & media check**: Anaconda-family ISOs (Rocky / AlmaLinux / openEuler / Kylin) wait 60 s at GRUB and often default to "Test this media & install …". The tool parses `grub.cfg` from the ISO with stdlib only, then sends ↑ (if needed) + Enter over VMware's native VNC after power-on, reaching the installer in ~9 s; Ubuntu live-server's 30 s GRUB timeout is skipped the same way (installer reached within 13 s in testing). Failure just falls back to the default wait.  
 - **Completion means "actually booted and reachable"**: every answer file (kickstart `%post` / Ubuntu `late-commands` / Debian `late_command`) installs a one-shot `vmforge-install-report` systemd service. After reboot, the installed OS on first boot posts token/hostname/IP/OS back to `http://<hostIp>:58889/api/install/report`; the host marks the VM installed (and records real elapsed time) only after that report arrives **and** SSH 22 is actually reachable. Port 22 opened by an installer mid-way no longer causes a false "done". The reporter tries curl / wget / python3 / bash `/dev/tcp` in turn.  
-- **Merged guest round-trips**: batch add-user / grant-sudo / root privilege steps are merged into one script upload, one run and one fetch per VM, with concurrency raised to 6 (from 20+ vmrun calls per VM down to 5).
+- **Merged guest round-trips**: add-user / grant-sudo / grant-root / disable-root steps are inlined into one script with **a single vmrun call**; output comes back via URL-safe base64 POST to `:58889/api/exec/report` (file-fetch fallback when no HTTP client exists in the guest). Concurrency raised to 6; measured 1.9–2.5 s per VM (3-VM batch 2.8–3.4 s) versus 6–8 s / 71 s with 20+ vmrun calls. Missing open-vm-tools now fails in ~1 s instead of hanging 120 s.
 
 ### 4.3 完整克隆 + Linux 身份初始化 / Full clone + Linux identity init
 
@@ -355,6 +355,8 @@ POST /api/reset                     {level,token,confirm:true,emptyRecycle:false
 # 装机与克隆回调 / Install & clone callbacks
 GET  /api/identity?token=           per-item identity results / 身份初始化逐项结论
 POST /api/identity/report           guest callback (public, form/JSON) / 客户机回调
+POST /api/install/report            installed OS first-boot report (public) / 装好的系统首次启动回报
+POST /api/exec/report               guest operation output callback (public) / guest 操作输出回调
 POST /api/probe/report              guest probe data (writes data/probe_reports.json)
 ```
 

@@ -434,6 +434,12 @@ def api_install_report(handler, body):
     return {"ok": ok, "msg": msg}
 
 
+def api_exec_report(handler, body):
+    """guest 内合并脚本执行完后的输出回报（供单台操作快速通道使用）。"""
+    ok, msg = identity.accept_exec_report(body or {})
+    return {"ok": ok, "msg": msg}
+
+
 def api_probe_report(handler, body):
     """客户机把实测的 hostname / machine-id / SSH 指纹 / IP / 系统版本回报到宿主机。
 
@@ -647,27 +653,36 @@ def api_guest(handler, body):
     job = jobs.create("批量 guest 操作（%d 台）" % len(vms))
     cmd = body.get("cmd") or ""
 
+    def one(v):
+        name = v["name"]
+        if v.get("state") != "running":
+            return name, "warn", "[%s] 虚拟机未开机（%s），跳过" % (name, v.get("state")), ""
+        if op == "ip":
+            ip = vmops.guest_ip(v["vmx"], wait=False)
+            if ip:
+                def _set_ip(meta, _ip=ip, _k=env.meta_key(v["vmx"])):
+                    meta.setdefault(_k, {})["ip"] = _ip
+                    meta[_k].setdefault("ipMode", "static" if v.get("ipMode") == "static" else "dhcp")
+                env.update_meta(_set_ip)
+            return (name, "info" if ip else "warn",
+                    "[%s] IP: %s" % (name, ip or "未获取到（Tools 未就绪或未装）"), "")
+        ok, out = vmops.guest_exec(v["vmx"], cmd, user=v.get("guestUser"))
+        return (name, "info" if ok else "error",
+                "[%s] %s" % (name, "执行成功" if ok else "执行失败"), out or "")
+
     def work(job):
         job.total = len(vms)
-        for i, v in enumerate(vms):
-            if v.get("state") != "running":
-                job.log("[%s] 虚拟机未开机（%s），跳过" % (v["name"], v.get("state")), "warn")
-                job.progress(i + 1)
-                continue
-            if op == "ip":
-                ip = vmops.guest_ip(v["vmx"], wait=False)
-                job.log("[%s] IP: %s" % (v["name"], ip or "未获取到（Tools 未就绪或未装）"), "info" if ip else "warn")
-                if ip:
-                    def _set_ip(meta, _ip=ip, _k=env.meta_key(v["vmx"])):
-                        meta.setdefault(_k, {})["ip"] = _ip
-                        meta[_k].setdefault("ipMode", "static" if v.get("ipMode") == "static" else "dhcp")
-                    env.update_meta(_set_ip)
-            else:
-                ok, out = vmops.guest_exec(v["vmx"], cmd, user=v.get("guestUser"))
-                job.log("[%s] %s" % (v["name"], "执行成功" if ok else "执行失败"), "info" if ok else "error")
+        with cf.ThreadPoolExecutor(max_workers=6) as ex:
+            futs = [ex.submit(one, v) for v in vms]
+            for i, f in enumerate(cf.as_completed(futs), 1):
+                try:
+                    name, level, msg, out = f.result()
+                except Exception as e:  # noqa: BLE001
+                    level, msg, out = "error", "异常: %s" % e, ""
+                job.log(msg, level)
                 if out:
                     job.log(out[:2000])
-            job.progress(i + 1)
+                job.progress(i)
 
     jobs.run(job, work)
     return {"job": job.id}
@@ -1072,6 +1087,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/install/report":
                 self._json(api_install_report(self, self._body()))
                 return
+            if path == "/api/exec/report":
+                self._json(api_exec_report(self, self._body()))
+                return
             # 客户机系统验收上报（表单）：供交付测试报告记录真实实测数据
             if path == "/api/probe/report":
                 n = int(self.headers.get("Content-Length") or 0)
@@ -1195,7 +1213,9 @@ def _start_identity_listener():
                                   urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
                 except Exception:  # noqa: BLE001
                     fields = {}
-                if self.path.startswith("/api/install/report") or fields.get("kind") == "install":
+                if self.path.startswith("/api/exec/report") or fields.get("kind") == "exec":
+                    ok, msg = identity.accept_exec_report(fields)
+                elif self.path.startswith("/api/install/report") or fields.get("kind") == "install":
                     ok, msg = identity.accept_install_report(fields)
                 else:
                     ok, msg = identity.accept_report(fields)

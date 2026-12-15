@@ -546,6 +546,59 @@ def get_install_report(token):
         return dict(r) if r else None
 
 
+# ---------------- 单台 guest 操作回报（内存态，进程内一次性 waiter） ----------------
+# 批量建用户/授权原来每台要 5 次 vmrun 往返（查 Tools、传脚本、执行、取输出、删文件），
+# 单次 6~8 秒。这里让 guest 把合并输出直接 POST 回来，宿主机只做 1 次 vmrun 执行。
+_exec_reports = {}
+_exec_lock = threading.Lock()
+
+
+def exec_report_url_for():
+    """guest 执行完一步操作后把输出回传的地址。"""
+    return "http://%s:%d/api/exec/report" % (_callback_host(), CALLBACK_PORT)
+
+
+def register_exec(token):
+    with _exec_lock:
+        if len(_exec_reports) > 200:
+            old = sorted(_exec_reports.items(), key=lambda kv: kv[1].get("registeredAt", 0))
+            for k, _v in old[:len(_exec_reports) - 100]:
+                _exec_reports.pop(k, None)
+        rec = _exec_reports.get(token)
+        if rec is None:
+            rec = {"event": threading.Event()}
+            _exec_reports[token] = rec
+        rec.update({"status": "waiting", "fields": {}, "registeredAt": time.time()})
+        return rec
+
+
+def accept_exec_report(fields):
+    token = (fields.get("token") or "").strip()
+    if not token:
+        return False, "missing token"
+    with _exec_lock:
+        rec = _exec_reports.setdefault(
+            token, {"event": threading.Event(), "status": "waiting", "registeredAt": time.time()})
+        rec["fields"] = dict(fields)
+        rec["status"] = "received"
+        rec["receivedAt"] = time.time()
+        ev = rec["event"]
+    ev.set()
+    return True, "ok"
+
+
+def wait_exec_report(token, timeout=10):
+    """阻塞等待回报；取到即销毁，避免内存泄露。没等到返回空字典。"""
+    with _exec_lock:
+        rec = _exec_reports.get(token)
+    if rec is None:
+        return {}
+    rec["event"].wait(max(0.0, float(timeout)))
+    with _exec_lock:
+        got = _exec_reports.pop(token, None)
+        return dict(got.get("fields") or {}) if got else {}
+
+
 # ---------------- 报告回收 ----------------
 _lock = threading.Lock()
 

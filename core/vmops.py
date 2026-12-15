@@ -6,7 +6,7 @@ import socket
 import threading
 import time
 
-from . import env, unattend
+from . import env, identity, unattend
 from .env import VMRUN, VMCLI, VDISK, run, vmrun
 
 _vm_lock = threading.Lock()
@@ -1042,7 +1042,11 @@ def guest_exec(vmx, cmd, user=None, password=None, timeout=120, capture=True):
             vmrun(auth + ["deleteFileInGuest", vmx, remote], timeout=30)
         return rc == 0, text
 
-    # Linux / 其他类 Unix：脚本文件方式（脚本末尾自删，少一次 vmrun 调用）
+    # Linux / 其他类 Unix：走合并回调通道（1 次 vmrun），顺便彻底绕开引号问题
+    if capture:
+        return _run_steps(vmx, [("执行", cmd)], user, password, timeout=timeout, raw=True)
+
+    # capture=False（只管发命令、不要输出）走老路径
     remote_sh = "/tmp/.vmconsole_%s.sh" % tag
     remote_log = "/tmp/.vmconsole_%s.out" % tag
     script = (
@@ -1096,24 +1100,32 @@ def _sh_quote(s):
     return "'" + str(s).replace("'", "'\\''") + "'"
 
 
-def _run_steps(vmx, steps, user, password, timeout=120):
-    """按步骤执行，任一步失败立即停止并回报具体是哪一步。
+_tools_cache = {}   # vmx -> (checked_at, ok)，20 秒内复用，避免每台每次都多花 0.6 秒
 
-    以前每个步骤都单独 guest_exec 一次（每步 5 次 vmrun 往返：查 Tools、传脚本、
-    执行、取输出、删文件），4~5 步就是 20+ 次，一批 6 台要一分多钟。这里把全部
-    步骤合并成**一个**脚本一次上传执行，再取回带步骤标记的合并输出：
-    每台只需 1 次 Tools 检查 + 1 次上传 + 1 次执行 + 1 次取回 + 1 次删日志。
+
+def _guest_tools_ok(vmx):
+    key = os.path.normcase(vmx)
+    now = time.time()
+    hit = _tools_cache.get(key)
+    if hit and now - hit[0] < 20:
+        return hit[1]
+    ok = check_tools(vmx, timeout=8) != "not_installed"
+    _tools_cache[key] = (now, ok)
+    return ok
+
+
+def _run_steps(vmx, steps, user, password, timeout=120, raw=False):
+    """把一台机器的全部步骤合并成一次 guest 执行，输出直接回调宿主机。
+
+    旧实现每台要 5~6 次 vmrun 往返（查 Tools、传脚本、执行、取输出、删文件两处），
+    单台 6~8 秒。现在：1 次 vmrun 执行内联脚本 + guest 把输出 POST 回 :58889，
+    宿主机内存里等回报即可；取不到回报时才回退到旧的文件取回方式。
     """
     import base64
     import uuid
 
     user = user or env.settings().get("guestUser")
     password = password or env.settings().get("guestPassword")
-    if check_tools(vmx) == "not_installed":
-        return False, ("系统内执行通道没起来，这个操作暂时做不了。"
-                       "需要的话在虚拟机里装一次 open-vm-tools 再点一次按钮：\n"
-                       "  dnf/yum install -y open-vm-tools && systemctl enable --now vmtoolsd\n"
-                       "  apt install -y open-vm-tools && systemctl enable --now open-vm-tools")
     if "win" in (read_vmx(vmx).get("guestOS") or "").lower():
         # Windows 仍走单步通道（步骤命令是 sh，本来也不适用）
         log = []
@@ -1125,57 +1137,106 @@ def _run_steps(vmx, steps, user, password, timeout=120):
             log.append("%s：OK" % label)
         return True, "\n".join(log)
 
+    # 必须先查 Tools：Tools 没跑起来时 vmrun guest 操作会一直挂到超时（实测麒麟未装 Tools 挂 120 秒）
+    if not _guest_tools_ok(vmx):
+        return False, ("系统内执行通道没起来，这个操作暂时做不了。"
+                       "需要的话在虚拟机里装一次 open-vm-tools 再点一次按钮：\n"
+                       "  dnf/yum install -y open-vm-tools && systemctl enable --now vmtoolsd\n"
+                       "  apt install -y open-vm-tools && systemctl enable --now open-vm-tools")
     tag = uuid.uuid4().hex[:8]
-    remote_sh = "/tmp/.vmconsole_%s.sh" % tag
-    remote_log = "/tmp/.vmconsole_%s.out" % tag
-    local_sh = os.path.join(env.DATA_DIR, "shots", "guest_%s.sh" % tag)
-    local_out = os.path.join(env.DATA_DIR, "shots", "guest_%s.txt" % tag)
+    token = "exec-" + tag
+    remote_out = "/tmp/.vmconsole_%s.out" % tag
+    auth = ["-gu", user, "-gp", password]
 
     calls = []
     for label, cmd in steps:
         b64 = base64.b64encode(str(cmd).encode("utf-8")).decode("ascii")
         calls.append("  run_step %s %s" % (_sh_quote(label), _sh_quote(b64)))
-    script = (
-        "#!/bin/sh\n"
-        "OUT=%s\n"
-        "run_step() {\n"
-        "  _label=\"$1\"\n"
-        "  echo \"===step $_label\"\n"
-        "  echo \"$2\" | base64 -d | sh 2>&1\n"
-        "  _rc=$?\n"
-        "  if [ $_rc -ne 0 ]; then echo \"__FAIL__ $_label rc=$_rc\"; return $_rc; fi\n"
-        "  echo \"__OK__ $_label\"\n"
-        "  return 0\n"
-        "}\n"
-        "{\n%s\n} > \"$OUT\" 2>&1 || echo \"__RC__=$?\" >> \"$OUT\"\n"
-        "rm -f \"$0\" 2>/dev/null\n"
-        "exit 0\n"
-    ) % (remote_log, " &&\n".join(calls) if calls else "  true")
 
-    os.makedirs(env.SHOT_DIR, exist_ok=True)
-    with open(local_sh, "w", encoding="utf-8", newline="\n") as f:
-        f.write(script)
-    auth = ["-gu", user, "-gp", password]
+    script = r"""#!/bin/sh
+OUT=@OUT@
+TOKEN=@TOKEN@
+URL=@URL@
+run_step() {
+  printf '%s\n' "===step $1"
+  printf '%s' "$2" | base64 -d | sh 2>&1
+  _rc=$?
+  if [ $_rc -ne 0 ]; then printf '__FAIL__ %s rc=%s\n' "$1" "$_rc"; return $_rc; fi
+  printf '__OK__ %s\n' "$1"
+  return 0
+}
+post() {
+  # 用 URL-safe base64：普通 base64 里的 + 会被表单解析成空格，回调输出会损坏
+  _b64=$(base64 "$1" 2>/dev/null | tr '+/' '-_' | tr -d '\n')
+  _data="token=$TOKEN&out=$_b64"
+  if command -v curl >/dev/null 2>&1; then
+    curl -s -m 5 -X POST "$URL" -d "$_data" >/dev/null 2>&1 && return 0
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    wget -q -O /dev/null --post-data="$_data" "$URL" >/dev/null 2>&1 && return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import sys,urllib.request;urllib.request.urlopen(sys.argv[1],data=sys.argv[2].encode()).read()' "$URL" "$_data" >/dev/null 2>&1 && return 0
+  fi
+  return 1
+}
+{
+@CALLS@
+} > "$OUT" 2>&1
+post "$OUT" && rm -f "$OUT"
+rm -f "$0" 2>/dev/null
+exit 0
+"""
+    script = (script.replace("@OUT@", _sh_quote(remote_out))
+                    .replace("@TOKEN@", _sh_quote(token))
+                    .replace("@URL@", _sh_quote(identity.exec_report_url_for()))
+                    .replace("@CALLS@", " &&\n".join(calls) if calls else "  true"))
 
-    rc_up, out_up = vmrun(auth + ["copyFileFromHostToGuest", vmx, local_sh, remote_sh], timeout=60)
-    if rc_up != 0:
-        _unlink(local_sh)
-        return False, "无法把脚本写入 guest（检查 VMware Tools）：" + (out_up or "").strip()
-    rc, out = vmrun(auth + ["runProgramInGuest", vmx, "/bin/sh", remote_sh], timeout=timeout)
-    rc2, _ = vmrun(auth + ["copyFileFromGuestToHost", vmx, remote_log, local_out], timeout=60)
+    identity.register_exec(token)
+    b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
+    # 关键：只发一次 vmrun，脚本内联在 runProgramInGuest 的参数里，不再上传文件。
+    # 脚本文本用单个无空格 token（管道符两侧不留空格），避开 vmrun 的二次参数切分
+    rc, out = vmrun(auth + ["runScriptInGuest", vmx, "/bin/sh",
+                            "echo " + b64 + "|base64 -d|sh"], timeout=timeout)
+    rep = identity.wait_exec_report(token, timeout=4)
     text = ""
-    if rc2 == 0 and os.path.isfile(local_out):
+    if rep:
+        raw = rep.get("out") or ""
+        if raw:
+            try:
+                text = base64.urlsafe_b64decode(raw).decode("utf-8", "replace").strip()
+            except Exception:  # noqa: BLE001
+                text = raw
+    else:
+        # 回退：guest 没有 curl/wget/python3 时，仍可按老办法把输出文件取回来
+        local_out = os.path.join(env.SHOT_DIR, "guest_%s.txt" % tag)
         try:
-            with open(local_out, "r", encoding="utf-8", errors="replace") as f:
-                text = f.read().strip()
+            os.makedirs(env.SHOT_DIR, exist_ok=True)
+            rc2, _ = vmrun(auth + ["copyFileFromGuestToHost", vmx, remote_out, local_out], timeout=30)
+            if rc2 == 0 and os.path.isfile(local_out):
+                with open(local_out, "r", encoding="utf-8", errors="replace") as f:
+                    text = f.read().strip()
+                vmrun(auth + ["deleteFileInGuest", vmx, remote_out], timeout=20)
+        except OSError:
+            pass
         finally:
             _unlink(local_out)
-        vmrun(auth + ["deleteFileInGuest", vmx, remote_log], timeout=30)
-    _unlink(local_sh)
 
+    if rc != 0 and not text:
+        return False, ("系统内执行通道没起来或脚本执行失败：%s\n"
+                       "需要的话在虚拟机里装一次 open-vm-tools：\n"
+                       "  dnf/yum install -y open-vm-tools && systemctl enable --now vmtoolsd\n"
+                       "  apt install -y open-vm-tools && systemctl enable --now open-vm-tools"
+                       % (out or "").strip()[:300])
     if "__OK__" not in text and "__FAIL__" not in text:
-        # 连步骤标记都没有：脚本可能没跑起来（Tools 未就绪 / 权限 / 登录失败）
         return False, (text or out or "").strip()[:500] or "guest 执行失败（无输出）"
+
+    if raw:
+        # 单条命令（界面"执行命令"）要原始输出，不带步骤标记
+        ok = "__FAIL__" not in text
+        cleaned = "\n".join(l for l in text.splitlines()
+                            if not l.startswith(("__OK__ ", "__FAIL__ ", "===step ")))
+        return ok, cleaned.strip()
 
     ok_lines = []
     for lb, _c in steps:
@@ -1210,7 +1271,8 @@ def grant_root_login(vmx, root_password, user=None, password=None):
              'else echo "PermitRootLogin yes" >> ' + cfg + '; fi')),
         ("重启 sshd",
          "sudo -n sh -c " + _sh_quote(
-             'systemctl restart sshd 2>/dev/null || systemctl restart ssh 2>/dev/null '
+             'systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null '
+             '|| systemctl restart sshd 2>/dev/null || systemctl restart ssh 2>/dev/null '
              '|| service sshd restart 2>/dev/null || service ssh restart 2>/dev/null || true')),
         ("确认结果",
          "sudo -n grep -E '^PermitRootLogin' " + cfg),
@@ -1285,7 +1347,8 @@ def disable_root_login(vmx, user=None, password=None):
              'sed -i -E "s/^[#[:space:]]*PermitRootLogin.*/PermitRootLogin no/" ' + cfg)),
         ("重启 sshd",
          "sudo -n sh -c " + _sh_quote(
-             'systemctl restart sshd 2>/dev/null || systemctl restart ssh 2>/dev/null '
+             'systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null '
+             '|| systemctl restart sshd 2>/dev/null || systemctl restart ssh 2>/dev/null '
              '|| service sshd restart 2>/dev/null || service ssh restart 2>/dev/null || true')),
     ]
     ok, log = _run_steps(vmx, steps, user, password)

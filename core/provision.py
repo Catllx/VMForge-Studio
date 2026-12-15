@@ -354,13 +354,14 @@ def create_batch(job, spec):
     if iso_path and not os.path.isfile(iso_path):
         job.log("ISO 文件不存在：%s" % iso_path, "error")
         return
-    # Anaconda 系安装盘 GRUB 默认等 60 秒（部分默认项还是 Test media 整盘自检）：
-    # 解析 ISO 里的 grub.cfg 算出键位，开机后用 VNC 键盘直接选中 Install 项。
+    # Anaconda 系安装盘 GRUB 默认等 60 秒（部分默认项还是 Test media 整盘自检），
+    # Ubuntu live-server 默认等 30 秒：解析 ISO 里的 grub.cfg 算出键位，
+    # 开机后用 VNC 键盘直接选中安装项并回车，不必干等菜单超时。
     boot_plan = None
     if iso_path:
         try:
             det_iso = unattend.detect_iso(spec.get("isoName") or os.path.basename(iso_path))
-            if det_iso["family"] == "anaconda":
+            if det_iso["family"] in ("anaconda", "subiquity"):
                 boot_plan = unattend.boot_menu_plan(iso_path)
                 if boot_plan:
                     job.log("启动菜单：开机后自动选中「%s」%s"
