@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+import threading
 import time
 
 from . import env
@@ -90,8 +91,10 @@ def add_reservations(vmnet, items):
     text = text[:s] + new_chunk + text[e:]
 
     _write(text)
-    ok, msg = restart_dhcp()
-    return True, "已写入 %d 条静态绑定%s" % (len(items), ("；" + msg) if msg else "")
+    # 目标系统用静态 IP（netplan 写死），DHCP 绑定只用于避免地址池把同一地址分给别人；
+    # 服务重启约 3~6 秒，无需阻塞创建/克隆主流程，放到后台串行执行即可。
+    schedule_dhcp_restart()
+    return True, "已写入 %d 条静态绑定（DHCP 服务后台重启中）" % len(items)
 
 
 def remove_reservation(vmnet, mac=None, ip=None):
@@ -149,6 +152,29 @@ def ensure_pool(vmnet, start, end):
             ok, msg = restart_dhcp()
             return True, "地址池已调整为 %s - %s%s" % (start, end, ("；" + msg) if msg else "")
     return False, "找不到 subnet 段"
+
+
+_dhcp_bg_lock = threading.Lock()
+_dhcp_bg_started = False
+_dhcp_bg_event = threading.Event()
+
+
+def _dhcp_bg_worker():
+    """串行执行后台 DHCP 重启：多次写入只重启一次，不阻塞任何前台任务。"""
+    while True:
+        _dhcp_bg_event.wait()
+        _dhcp_bg_event.clear()
+        ok, msg = restart_dhcp()
+        env.log_event("DHCP 绑定生效（后台重启）: %s" % msg)
+
+
+def schedule_dhcp_restart():
+    global _dhcp_bg_started
+    with _dhcp_bg_lock:
+        if not _dhcp_bg_started:
+            _dhcp_bg_started = True
+            threading.Thread(target=_dhcp_bg_worker, daemon=True).start()
+    _dhcp_bg_event.set()
 
 
 def restart_dhcp():

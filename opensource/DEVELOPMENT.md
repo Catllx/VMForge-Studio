@@ -230,7 +230,7 @@ def api_reboot(handler, body):
 | 5 | `i18n.js` 同时观察 `document.body` 与 `document.head`（含 `<title>`）；动态插入的 DOM 会自动翻译 | `i18n.js` observes both `document.body` and `document.head` (including `<title>`); dynamically inserted DOM is translated automatically |
 | 6 | 语言偏好存 `localStorage['vmforge-lang']`，登录页与主界面共享 | The language preference lives in `localStorage['vmforge-lang']` and is shared with the login page |
 
-> **中文**：改 `i18n.js` 时不要删除 `observer.disconnect() → apply() → observer.observe()` 的顺序，也不要改成「每次都赋值」—— 那会让 `MutationObserver` 自触发死循环（项目早期踩过这个坑）。  
+> **中文**：改 `i18n.js` 时不要删除 `observer.disconnect() → apply() → observer.observe()` 的顺序，也不要改成「每次都赋值」—— 那会让 `MutationObserver` 自触发死循环。  
 > **EN**: When editing `i18n.js`, keep the `observer.disconnect() → apply() → observer.observe()` order and never assign a value unconditionally — that causes a `MutationObserver` feedback loop (a bug hit earlier in this project).
 
 ### 7.4 新增一个 Linux 发行版的无人值守支持 / Support a new Linux distro

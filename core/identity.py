@@ -508,6 +508,15 @@ def build_identity_seed(token, hostname, mac="", ip="", cidr="", netmask="", gat
 # ---------------- 安装完成回报（内存态，与服务同进程） ----------------
 _install_reports = {}
 _install_lock = threading.Lock()
+# 任意安装回报到达就唤醒等待循环，把"回报到达 → 被检测到"的延迟从固定轮询的
+# 平均 1.5 秒压到接近 0；循环本身仍保留超时上限，唤醒丢失也不会漏判。
+_install_wake = threading.Event()
+
+
+def wait_install_activity(timeout):
+    """等待"有新安装回报到达"或超时。返回后调用方应立即复查各 token。"""
+    _install_wake.wait(float(timeout))
+    _install_wake.clear()
 
 
 def register_install(token, vm_name, vmx):
@@ -537,13 +546,14 @@ def accept_install_report(fields):
         })
     env.log_event("安装完成回报: token=%s vm=%s host=%s ip=%s"
                   % (token, rec.get("vm", ""), rec.get("hostname", ""), rec.get("ip", "")))
+    _install_wake.set()
     return True, "ok"
 
 
 def get_install_report(token):
     with _install_lock:
         r = _install_reports.get(token)
-        return dict(r) if r else None
+        return {k: v for k, v in r.items() if k != "event"} if r else None
 
 
 # ---------------- 单台 guest 操作回报（内存态，进程内一次性 waiter） ----------------
@@ -601,6 +611,8 @@ def wait_exec_report(token, timeout=10):
 
 # ---------------- 报告回收 ----------------
 _lock = threading.Lock()
+# 身份报告是文件持久化的；这个事件只用于把等待循环从定时轮询改成"到达即醒"
+_identity_wake = threading.Event()
 
 
 def _load_reports():
@@ -659,7 +671,26 @@ def accept_report(fields):
         })
         _save_reports(d)
     env.log_event("身份报告已回收: token=%s vm=%s hostname=%s" % (token, rec.get("vm", ""), rec.get("hostname", "")))
+    _identity_wake.set()
     return True, "ok"
+
+
+def wait_identity_report(token, timeout=240, cancel=None):
+    """等某台克隆机的身份报告；回报到达立即返回，不再固定 4 秒轮询一次。
+
+    报告本身持久化在文件里，服务重启后仍可读；事件只负责把等待从"定时轮询"
+    变成"到达即醒"，超时上限不变。
+    """
+    deadline = time.time() + float(timeout)
+    while time.time() < deadline:
+        r = get_report(token)
+        if r and r.get("status") == "received":
+            return r
+        if cancel is not None and cancel.is_set():
+            return None
+        _identity_wake.wait(min(2.0, max(0.05, deadline - time.time())))
+        _identity_wake.clear()
+    return None
 
 
 def get_report(token):

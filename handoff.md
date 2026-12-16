@@ -12,10 +12,9 @@
 | 简体中文 | English |
 |---|---|
 | 这是**本地 VMware Workstation 的 Web 控制台**：在一台 Windows 机器上用浏览器批量管理 Linux 虚拟机。纯 Python 标准库 + 原生前端，无第三方依赖、无数据库、无需联网。 | A **local web console for VMware Workstation**: batch-manage Linux VMs from a browser on one Windows machine. Pure Python stdlib + native frontend, no third-party deps, no database, fully offline. |
-| **权威代码源是 `D:\VMForge Studio-open-source`**：它本身就是 git 仓库，线上 GitHub 是它的镜像。所有代码修改、提交、推送都在这里做。 | **The canonical source is `D:\VMForge Studio-open-source`**: it is itself a git repo and GitHub is its mirror. Do all edits, commits and pushes here. |
-| `D:\VMForge Studio` 是**本地自用实例**（仅中文），不是开发源。它与开源包共有的代码文件同版，但带有真实运行数据，不要拿它当发布源。 | `D:\VMForge Studio` is the **local self-use instance** (Chinese only), not the dev source. Shared code files are identical, but it holds real runtime data — never use it as the publish source. |
-| **开发工作区 `D:\vmconsole` 及所有临时目录已被删除**：里面的 `logs/` 回归脚本、`docs/` 内部验收报告、`tools/` 测试与一次性补丁脚本、`.workbuddy/memory/` 工作日志都不存在了。本文档不引用它们；需要验证时按第 6 节现做。 | **The dev workspace `D:\vmconsole` and all temp folders are gone**: regression scripts, internal acceptance reports, test/one-off patch scripts and work logs there no longer exist. This document does not reference them; use §6 for verification. |
-| 作者是运维工程师而非开发，代码由 AI 完成，只做功能验收、未做代码审阅。因此选用了「允许任意修改、禁止商用」的 Source-Available 协议。 | The author is in ops, not a dev; all code was AI-generated with feature-level acceptance only and no code review. That motivated the "free to modify, noncommercial only" source-available license. |
+| **发布源是 `D:\VMForge Studio-open-source`**：它本身就是 git 仓库，线上 GitHub 是它的镜像。这里只放提交给 GitHub 的**纯净全量代码与 md 文档**；测试、脚本、临时或运行产物一律不放入。提交与推送在这里做。 | **The publish source is `D:\VMForge Studio-open-source`**: it is itself a git repo and GitHub is its mirror. It holds only the **clean, complete code and md docs** shipped to GitHub — no test scripts, temp files or runtime data. Commits and pushes happen here. |
+| `D:\VMForge Studio` 是**本机自用实例与开发主战场**（仅中文），带真实运行数据。后续开发尽量直接在这里做，验证通过后**只同步最终版、有用的文件**到开源目录；运行数据、测试脚本与临时产物不进入开源目录。 | `D:\VMForge Studio` is the **local self-use instance and primary dev workspace** (Chinese only), with real runtime data. Do development here first; once verified, sync **only final, useful files** into the open-source directory. Runtime data, test scripts and temp artifacts never go there. |
+| 开源目录的 **md 文档只写通用内容**：功能、机制、接口、用法与项目约定；不写开发或测试过程细节。本机实测数据只能作为**旁证**，不能当作唯一实证 —— 不同机器的 CPU、磁盘、网络与 VMware 版本差异很大，本地数据仅供参考，不构成性能承诺。 | The **md docs in the open-source directory contain general content only**: features, mechanisms, APIs, usage and project conventions; no development or testing process details. Local measurements are **supporting evidence only**, never the sole proof — CPU, storage, networking and VMware version vary widely, so local figures are for reference and are not a performance guarantee. |
 
 ---
 
@@ -65,10 +64,10 @@
 
 | 项 / Item | 事实 / Fact |
 |---|---|
-| 平台 / Platform | Windows（中文环境）；需 **VMware Workstation Pro 17+**（作者 26.0.1 实测，17.x 亦验证） |
+| 平台 / Platform | Windows（中文环境）；需 **VMware Workstation Pro 17+** |
 | Python | 优先用随包 `runtime/python.exe`（3.13.14）；`run.bat` 会退回系统 `python` / `py`（需 3.9+） |
 | VMware 工具链 | `vmrun.exe`、`vmcli.exe`、`vmware-vdiskmanager.exe`、`mkisofs.exe`；由 `core/env.py: detect_workstation() / tool() / refresh_tools()` 探测 |
-| 虚拟网络 / Networking | 运行时从 `C:\ProgramData\VMware\vmnetdhcp.conf` 与 `vmnetnat.conf` **动态读取** subnet / mask / gateway / hostIp / DHCP 池（`read_vmnet_conf()`、`net_summary()`、`ip_in_net()`）；`192.168.88.0/24` 只是作者开发环境的 `example` 网段，仅出现在历史截图与示例里 |
+| 虚拟网络 / Networking | 运行时从 `C:\ProgramData\VMware\vmnetdhcp.conf` 与 `vmnetnat.conf` **动态读取** subnet / mask / gateway / hostIp / DHCP 池（`read_vmnet_conf()`、`net_summary()`、`ip_in_net()`）；示例里出现的网段只是 `example` 标注，不绑定任何固定网段 |
 | 认证 / Auth | PBKDF2-HMAC-SHA256 260k 迭代；`vmsid` Cookie（HttpOnly / SameSite=Lax），12 小时 TTL；也支持 Bearer token；连续 5 次失败锁 60 秒 |
 | 服务框架 | `ThreadingHTTPServer`，`server_version=VMForgeStudio/2.0`，`HTTP/1.1`；`0.0.0.0` 监听（Debian 安装器要访问 `/install/preseed/`，局域网也能开管理页）；启动时自动放行防火墙端口 |
 | noVNC | 静态资源在 `web/novnc/`；VMware 原生 VNC 用 `RemoteDisplay.vnc.*`；`/ws/vnc?id=<VMID>` 走 58888 的 WebSocket 代理（`core/wsproxy.py`）；`core/rfb.py` 是纯标准库 DES 的极简 RFB 客户端，用于键盘注入 |
@@ -96,14 +95,14 @@
 | 模块 | 职责 |
 |---|---|
 | `auth.py` | PBKDF2 哈希、用户/会话 JSON、限流、登录、`ensure_initialized()` |
-| `env.py` | 路径探测、`settings()` / `save_settings()`、`path_health()`、`env_issues()`、`run()` / `vmrun()`、日志、ISO 扫描、元数据 `vms.json`、`inventory.vmls` 增删、虚拟网络解析 |
-| `identity.py` | 克隆身份初始化、firstboot seed、`/api/identity/report` 回调判定、`report_url_for()`（动态 hostIp）、`evaluate()`；全新安装完成回报：`install_report_commands()` / `kickstart_post_lines()` / `autoinstall_late_commands()` / `preseed_late_command()` 注入一次性 `vmforge-install-report` systemd 服务，`/api/install/report`（58889 回调监听 + 主服务公开入口）记录 `register_install()` / `accept_install_report()` / `get_install_report()`；单台操作快速通道 `exec_report_url_for()` / `register_exec()` / `accept_exec_report()` / `wait_exec_report()`（`/api/exec/report`） |
+| `env.py` | 路径探测、`settings()` / `save_settings()`、`path_health()`、`env_issues()`、`run()` / `vmrun()`、日志、ISO 扫描、元数据 `vms.json`、`inventory.vmls` 增删（共享文件写入加锁）、虚拟网络解析 |
+| `identity.py` | 克隆身份初始化、firstboot seed、`/api/identity/report` 回调判定、`report_url_for()`（动态 hostIp）、`evaluate()`；全新安装完成回报：`install_report_commands()` / `kickstart_post_lines()` / `autoinstall_late_commands()` / `preseed_late_command()` 注入一次性 `vmforge-install-report` systemd 服务，`/api/install/report`（58889 回调监听 + 主服务公开入口）记录 `register_install()` / `accept_install_report()` / `get_install_report()`；单台操作快速通道 `exec_report_url_for()` / `register_exec()` / `accept_exec_report()` / `wait_exec_report()`（`/api/exec/report`）；`wait_install_activity()` / `wait_identity_report()` 以事件唤醒等待循环，取代固定轮询 |
 | `jobs.py` | `Job` / `JobManager`；`MAX_JOBS=60`、`MAX_LOGS=1200`；`create/run/clear/save`；`clear` 永不清理 running |
-| `netconf.py` | DHCP 保留增删、`ensure_pool()`、`restart_dhcp()`、`leases()`、`used_ips()`、`ip_owners()`、`probe_alive()`、`ip_status()` |
-| `provision.py` | 批量编排：`create_batch`、`batch_power`、`batch_snapshot`、`batch_delete(concurrency=5)`、看门狗、`net_info()`、`parse_ip_range()`、`find_free_ips()`、Debian 自动 GRUB 注入；`_skip_boot_thread()` 开机后自动选中 Anaconda Install 项；`waitInstall` 以「装好的系统首次启动回调宿主机 + SSH 22 可连」判定安装完成（记录真实 `installSeconds`） |
+| `netconf.py` | DHCP 保留增删、`ensure_pool()`、`restart_dhcp()`、`schedule_dhcp_restart()`（后台串行重启，不阻塞创建/克隆）、`leases()`、`used_ips()`、`ip_owners()`、`probe_alive()`、`ip_status()` |
+| `provision.py` | 批量编排：`create_batch`（磁盘/应答文件并发创建、并发开机、安装状态并发探测、回报事件唤醒）、`batch_power`、`batch_snapshot`、`batch_delete(concurrency=5)`、看门狗、`net_info()`、`parse_ip_range()`、`find_free_ips()`、Debian 自动 GRUB 注入；`_skip_boot_thread()` 开机后自动选中 Anaconda Install 项；`waitInstall` 以「装好的系统首次启动回调宿主机 + SSH 22 可连」判定安装完成（记录真实 `installSeconds`） |
 | `reset.py` | 一键重置：`preview(level)` 影响清单 + 一次性 token，`execute()` 清历史 / 删全部 VM；保留账号与 settings |
-| `unattend.py` | `detect_iso()` 按 ISO 文件名识别 family；`build_kickstart()` / `build_autoinstall()` / `build_preseed()` / `build_seed_iso()`；`sha512_crypt()` 纯标准库实现；纯标准库 ISO9660 GRUB 解析 `parse_grub_menu()` / `boot_menu_plan()`（判断菜单默认项、是否带 `rd.live.check`、需按几次 ↑）；Ubuntu autoinstall 安装阶段 `network: ethernets: {}` 让 subiquity 无默认路由（`has_network=False`）从而跳过 mirror/OEM/在线更新（实测 24.04 4:12 / 26.04 5:15），目标系统 IP 由 `_write_target_netplan_cmd()` 写 `/etc/netplan/99-vmforge.yaml` 首次启动生效，open-vm-tools/curl/chrony 由 `_firstboot_pkgs_cmd()` 首次启动补装，`_restore_security_cmd()` 恢复 security 源 |
-| `vmops.py` | `.vmx` 读写、VM 列表、运行态快照、`check_tools()`、电源/快照/磁盘/克隆/删除、截图与屏幕像素探测、guest IP/SSH/命令执行、VNC 端口分配与释放；`skip_boot_menu()`（原生 VNC 键盘跳过安装盘 GRUB 60 秒等待/自检）、`_run_steps()`（多步合并为内联脚本，**一次 vmrun** `runScriptInGuest` + URL-safe base64 回调 `:58889/api/exec/report`，失败回退文件取回；单台实测 1.9～2.5 秒）；`api_guest` 批量执行命令并发 6 |
+| `unattend.py` | `detect_iso()` 按 ISO 文件名识别 family；`build_kickstart()` / `build_autoinstall()` / `build_preseed()` / `build_seed_iso()`；`sha512_crypt()` 纯标准库实现；纯标准库 ISO9660 GRUB 解析 `parse_grub_menu()` / `boot_menu_plan()`（判断菜单默认项、是否带 `rd.live.check`、需按几次 ↑）；Ubuntu autoinstall 安装阶段 `network: ethernets: {}` 让 subiquity 无默认路由（`has_network=False`）从而跳过 mirror/OEM/在线更新，目标系统 IP 由 `_write_target_netplan_cmd()` 写 `/etc/netplan/99-vmforge.yaml` 首次启动生效，open-vm-tools/curl/chrony 由 `_firstboot_pkgs_cmd()` 首次启动补装，`_restore_security_cmd()` 恢复 security 源 |
+| `vmops.py` | `.vmx` 读写、VM 列表、运行态快照、`check_tools()`、电源/快照/磁盘/克隆/删除、截图与屏幕像素探测、guest IP/SSH/命令执行、VNC 端口分配与释放；`skip_boot_menu()`（原生 VNC 键盘跳过安装盘 GRUB 等待/自检）、`_run_steps()`（多步合并为内联脚本，**一次 vmrun** `runScriptInGuest` + URL-safe base64 回调 `:58889/api/exec/report`，失败回退文件取回；Tools 状态进程内缓存并并发去重） |
 | `winutil.py` | `move_to_recycle()`（`SHFileOperationW`）、`empty_recycle_bin()` |
 | `rfb.py` | 极简 RFB/VNC 客户端与 DES challenge-response |
 | `wsproxy.py` | WebSocket 握手、帧读写、⇄ VNC 转发 |
@@ -184,7 +183,7 @@ $env:HTTP_PROXY=""; $env:HTTPS_PROXY=""; $env:http_proxy=""; $env:https_proxy=""
 
 ## 6. 验证清单 / Verification Checklist
 
-历史回归脚本（真实 Chrome CDP、冷启动冒烟、跨网段模拟、ZIP 下载比对等）**随开发工作区已删除**。需要验证时按下面现做，或按需重写成脚本（临时产物不要放进开源包）。
+按下面清单现做验证；临时脚本、测试产物与运行数据不要放进开源目录。
 
 | # | 检查 / Check | 做法 / How |
 |---|---|---|
@@ -200,7 +199,6 @@ $env:HTTP_PROXY=""; $env:HTTPS_PROXY=""; $env:http_proxy=""; $env:https_proxy=""
 | 10 | 发布包 | 从 GitHub 下载 ZIP 解压到**含空格与中文的路径**，确认 `run.bat` 为 CRLF + 纯 ASCII、`"%PY%"` 引号完好、`runtime/` 完整，双击 `run.bat` 能起服务、`stop.bat` 能停 |
 | 11 | 线上 | `catllx.github.io/VMForge-Studio/` 与 `/index-en.html` 均 200；raw `README.md` 与本地 MD5 一致 |
 
-历史结论（脚本已删，结论仍有效）：10 个 ISO 逐一实测装机通过；4 种网段（`192.168.11.0/24`、`172.16.5.0/24`、`10.20.30.0/24`、`172.16.0.0/16`）动态适配 28/28；20 台并发删除端到端 2.14s；clone 后冷启动 20/20；展示页 17/17、英文页 16/16、环境横幅 13/13；GitHub ZIP 下载逐文件比对 0 处差异。详见 `opensource/COMPATIBILITY.md` 与 `README.md` 第 11 节。
 
 ---
 
@@ -270,7 +268,7 @@ $env:HTTP_PROXY=""; $env:HTTPS_PROXY=""; $env:http_proxy=""; $env:https_proxy=""
 | `README.md` | 中英双语主文档：快速开始、账号与安全、功能、机制、目录结构、部署迁移、故障排查、限制、接口速查、开发、贡献、许可证 |
 | `opensource/DEVELOPMENT.md` | 二开说明：架构 mermaid、模块地图、请求链路、Job 模型、数据文件、5 类扩展实战、调试、常见坑、编码约定 |
 | `opensource/FEATURES.md` | 中英功能介绍与界面导览（引用 11 张截图） |
-| `opensource/COMPATIBILITY.md` | 通用性、作者开发环境（example）、10 个 ISO 适配范围、需人工交互环节、跨网段动态读取 |
+| `opensource/COMPATIBILITY.md` | 通用性、参考环境（example）、已适配发行版、需人工交互环节、跨网段动态读取 |
 | `opensource/README.md` | 发布指南：检查清单、仓库文件清单、`runtime/` 说明、clone 后快速使用、推送命令、Pages 开启、许可证 FAQ |
 | `opensource/screenshots/` | 11 张中英/亮暗/登录/创建/任务中心/noVNC/详情/重置截图 |
 | `NOTICE.md` / `LICENSE` | 通俗许可说明与 PolyForm Noncommercial 1.0.0 全文 |

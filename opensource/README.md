@@ -12,7 +12,7 @@ This folder holds publishing materials; it is **not required at runtime** — de
 | `DEVELOPMENT.md` | 二开说明（架构 / 模块 / 扩展步骤） | Developer guide (architecture / modules / extension steps) |
 | `README.md` | 本文件：发布到 GitHub 的完整步骤 | This file: full steps to publish on GitHub |
 | `screenshots/` | 展示用 PNG（GitHub 可直接渲染） | Showcase PNGs (rendered directly by GitHub) |
-| `COMPATIBILITY.md` | 通用性、开发环境、10 个已适配 ISO、需交互环节与 `example` 示例约定（中英对照） | Portability, dev environment, 10 verified ISOs, manual steps and `example` conventions (bilingual) |
+| `COMPATIBILITY.md` | 通用性、参考环境、已适配发行版、需交互环节与 `example` 示例约定（中英对照） | Portability, reference environment, supported distros, manual steps and `example` conventions (bilingual) |
 | `../index.html` | 可视化展示页，可用 GitHub Pages 发布 | Visual landing page, publishable via GitHub Pages |
 | `../LICENSE` | PolyForm Noncommercial 1.0.0 全文 | Full PolyForm Noncommercial 1.0.0 text |
 | `../NOTICE.md` | 版权署名 + 通俗许可说明 | Copyright notice + plain-language license summary |
@@ -28,7 +28,7 @@ This folder holds publishing materials; it is **not required at runtime** — de
 | 3 | 建议：首次登录后修改默认管理密码 `admin / qwe123R!`（README 里公开了它，属本地实验默认值）。 | Recommended: change the default admin password `admin / qwe123R!` after first login (it is public in the README as a local-lab default). |
 | 4 | 建议：检查 `screenshots/` 里的内网 IP、主机名、桌面截图是否含你不愿公开的信息，必要时替换或裁剪。 | Recommended: check `screenshots/` for internal IPs, hostnames or desktop contents you would rather not publish; replace or crop if needed. |
 | 5 | 建议：给仓库写一句 description、加 topics（`vmware` `python` `noVNC` `virtualization` `homelab`），并在 Settings 里开启 Issues。 | Recommended: add a repo description, topics (`vmware` `python` `noVNC` `virtualization` `homelab`) and enable Issues. |
-| 6 | 内部验收报告与测试记录属于开发过程产物，**不要放进开源仓库**；面向使用者的实测摘要已写入 `COMPATIBILITY.md`。 | Internal acceptance reports and test records are development artifacts — **do not put them in the public repo**; the user-facing test summary is already in `COMPATIBILITY.md`. |
+| 6 | 内部验收报告与测试记录属于开发过程产物，**不要放进开源仓库**；面向使用者的适配范围摘要见 `COMPATIBILITY.md`。 | Internal acceptance reports and test records are development artifacts — **do not put them in the public repo**; the user-facing compatibility summary is in `COMPATIBILITY.md`. |
 
 ---
 
@@ -149,7 +149,7 @@ The root `index.html` is a self-contained single-page showcase (language toggle,
 | 杀毒软件报 `python.exe`？ / Antivirus flags `python.exe`? | 它是官方 CPython 可执行文件；可附上 `runtime/LICENSE.txt` 与 Python 官网来源说明。/ It is the official CPython binary; attach `runtime/LICENSE.txt` and note the python.org source. |
 | 换行符导致 `.bat` 失效？ / Line endings break `.bat`? | `.gitattributes` 已强制 `*.bat / *.cmd` 为 CRLF；若仍异常，用 `git add --renormalize .` 重新规范化。/ `.gitattributes` forces CRLF; if it still breaks, run `git add --renormalize .`. |
 | 为什么 clone 后没有 `data/`？ / Why is `data/` missing after clone? | 故意不提交；`core/env.py` 导入时自动创建，登录账号也会自动初始化。/ Intentional; `core/env.py` creates it on import and the default account is auto-initialized. |
-| 中文验收报告怎么办？ / What about the Chinese acceptance reports? | 属开发过程记录，**不随开源包分发**，上传内容应保持干净；实测环境与适配范围见 `COMPATIBILITY.md`。/ They are development records, **not shipped in the open-source package** so the upload stays clean; see `COMPATIBILITY.md` for the test environment and compatibility summary. |
+| 中文验收报告怎么办？ / What about the Chinese acceptance reports? | 属开发过程记录，**不随开源包分发**，上传内容应保持干净；适配范围见 `COMPATIBILITY.md`。/ They are development records, **not shipped in the open-source package** so the upload stays clean; see `COMPATIBILITY.md` for the compatibility summary. |
 | 别人的二开版能商用吗？ / Can someone's fork be used commercially? | 不能，除非另行取得你的书面商业授权；衍生作品仍需遵守同样条款。/ No, unless they obtain written commercial permission from you; derivative works remain under the same terms. |
 
 ---

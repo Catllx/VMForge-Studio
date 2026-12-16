@@ -238,7 +238,7 @@ def list_vms():
 
 
 # ---------------- 电源 ----------------
-def check_tools(vmx, timeout=25):
+def check_tools(vmx, timeout=10):
     rc, out = vmrun(["checkToolsState", vmx], timeout=timeout)
     low = out.lower()
     if "running" in low:
@@ -248,7 +248,7 @@ def check_tools(vmx, timeout=25):
     return "not_installed"
 
 
-def power_on(vmx, gui=False, wait_seconds=0):
+def power_on(vmx, gui=False, wait_seconds=0, refresh=True):
     # 开机前把 VNC 配置补写进去（此刻是关机状态，写进去不会被 VMware 覆盖）
     try:
         if vm_state(vmx, running_paths()) == "off":
@@ -256,7 +256,9 @@ def power_on(vmx, gui=False, wait_seconds=0):
     except Exception:  # noqa: BLE001
         pass
     rc, out = vmrun(["start", vmx, "gui" if gui else "nogui"], timeout=120)
-    running_paths(force=True)
+    # 批量开机时由调用方最后统一刷新一次，避免 N 台并发各跑一次 `vmrun list`
+    if refresh:
+        running_paths(force=True)
     if rc != 0 and "already" not in out.lower():
         return False, out.strip()
     if wait_seconds:
@@ -485,7 +487,7 @@ def clone_vm(src_vmx, dest_vmx, linked=True, snapshot_name=None):
             args += ["-snapshot=" + snapshot_name]
     else:
         args.append("full")
-    rc, out = run([VMRUN, "-T", "ws"] + args, timeout=3600)
+    rc, out = run([VMRUN, "-T", "ws"] + args, timeout=1800)
     if rc != 0:
         return False, out.strip()[:400]
     # 克隆会把源机的 MAC / UUID / VNC 端口一起抄过来：同 MAC 会在同网段抢 IP，
@@ -1014,7 +1016,7 @@ def guest_exec(vmx, cmd, user=None, password=None, timeout=120, capture=True):
 
     user = user or env.settings().get("guestUser")
     password = password or env.settings().get("guestPassword")
-    if check_tools(vmx) == "not_installed":
+    if not _guest_tools_ok(vmx):
         return False, ("系统内执行通道没起来，这个操作暂时做不了。"
                        "需要的话在虚拟机里装一次 open-vm-tools 再点一次按钮：\n"
                        "  dnf/yum install -y open-vm-tools && systemctl enable --now vmtoolsd\n"
@@ -1100,18 +1102,25 @@ def _sh_quote(s):
     return "'" + str(s).replace("'", "'\\''") + "'"
 
 
-_tools_cache = {}   # vmx -> (checked_at, ok)，20 秒内复用，避免每台每次都多花 0.6 秒
+_tools_cache = {}          # vmx -> (checked_at, ok)，60 秒内复用
+_tools_probe_locks = {}    # vmx -> Lock，并发时同一台只探一次
+_tools_locks_guard = threading.Lock()
 
 
 def _guest_tools_ok(vmx):
     key = os.path.normcase(vmx)
-    now = time.time()
     hit = _tools_cache.get(key)
-    if hit and now - hit[0] < 20:
+    if hit and time.time() - hit[0] < 60:
         return hit[1]
-    ok = check_tools(vmx, timeout=8) != "not_installed"
-    _tools_cache[key] = (now, ok)
-    return ok
+    with _tools_locks_guard:
+        lk = _tools_probe_locks.setdefault(key, threading.Lock())
+    with lk:
+        hit = _tools_cache.get(key)
+        if hit and time.time() - hit[0] < 60:
+            return hit[1]
+        ok = check_tools(vmx, timeout=8) != "not_installed"
+        _tools_cache[key] = (time.time(), ok)
+        return ok
 
 
 def _run_steps(vmx, steps, user, password, timeout=120, raw=False):
@@ -1201,12 +1210,12 @@ exit 0
     rep = identity.wait_exec_report(token, timeout=4)
     text = ""
     if rep:
-        raw = rep.get("out") or ""
-        if raw:
+        report_out = rep.get("out") or ""
+        if report_out:
             try:
-                text = base64.urlsafe_b64decode(raw).decode("utf-8", "replace").strip()
+                text = base64.urlsafe_b64decode(report_out).decode("utf-8", "replace").strip()
             except Exception:  # noqa: BLE001
-                text = raw
+                text = report_out
     else:
         # 回退：guest 没有 curl/wget/python3 时，仍可按老办法把输出文件取回来
         local_out = os.path.join(env.SHOT_DIR, "guest_%s.txt" % tag)

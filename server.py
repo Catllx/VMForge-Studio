@@ -2,6 +2,7 @@
 
 启动：python server.py  [--port 58888] [--open] [--reset-password 新密码]
 """
+import concurrent.futures as cf
 import hashlib
 import json
 import mimetypes
@@ -245,14 +246,8 @@ def api_vm_expand(handler, body):
 
 
 def _wait_identity(token, timeout=240, cancel=None):
-    """等克隆机首次启动把身份报告回调回来。"""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        r = identity.get_report(token)
-        if r and r.get("status") == "received":
-            return r
-        time.sleep(4)
-    return None
+    """等克隆机首次启动把身份报告回调回来（回报到达即醒，不再固定 4 秒轮询）。"""
+    return identity.wait_identity_report(token, timeout=timeout, cancel=cancel)
 
 
 def api_vm_clone(handler, body):
@@ -269,7 +264,7 @@ def api_vm_clone(handler, body):
         roots = env.settings().get("vmRoots") or [env.VM_ROOT]
         root = body.get("dir") or (roots[0] if roots else env.VM_ROOT)
         do_identity = bool(body.get("identity", True))
-        power_on = bool(body.get("powerOn", True))
+        want_power = bool(body.get("powerOn", True))
         ip_range = (body.get("ipRange") or "").strip()
         net = provision.net_info(vm.get("netType") or "nat")
         static = bool(ip_range)
@@ -287,9 +282,12 @@ def api_vm_clone(handler, body):
         names = [prefix if count == 1 else "%s-%d" % (prefix, start + i) for i in range(count)]
         job.total = count
         report_url = identity.report_url_for(net)
+        conc = max(1, min(6, int(body.get("concurrency") or 3)))
+        ident_timeout = int(body.get("identityTimeout") or 240)
         job.set_stage("完整克隆" if not linked else "链接克隆")
-        job.log("以 %s 为模板，%s克隆 %d 台%s" % (vm["name"], "链接" if linked else "完整", count,
-                                              "，克隆后执行系统身份初始化" if do_identity else ""))
+        job.log("以 %s 为模板，%s克隆 %d 台%s（并发 %d）"
+                % (vm["name"], "链接" if linked else "完整", count,
+                   "，克隆后执行系统身份初始化" if do_identity else "", conc))
         if linked:
             snaps = vmops.snapshots(vm["vmx"])
             if not snaps:
@@ -300,21 +298,37 @@ def api_vm_clone(handler, body):
                     job.finish("error", error="创建快照失败: " + msg)
                     return
 
-        done = 0
-        for i, name in enumerate(names):
-            job.target(name, "running", stage="完整克隆中")
+        for name in names:
+            job.target(name, "waiting", stage="等待克隆")
+
+        # vmrun clone 要求源机处于关机状态。运行中的模板先自动关机，
+        # 克隆阶段结束后按原状态恢复；否则批量克隆会直接失败或长时间挂起。
+        was_running = vm.get("state") == "running"
+        if was_running:
+            job.log("模板 %s 正在运行，先自动关机以满足 vmrun clone 的前置条件" % vm["name"])
+            if vmops.check_tools(vm["vmx"], timeout=6) != "running":
+                okp, msgp = vmops.power_off(vm["vmx"], force=True)
+            else:
+                okp, msgp = vmops.power_off(vm["vmx"])
+            if not okp:
+                job.log("模板关机失败: %s" % msgp, "error")
+                job.finish("error", error="模板关机失败: " + str(msgp))
+                return
+
+        # 阶段 1：并发克隆 + 改 vmx + 登记 + 身份 seed。共享文件（inventory / meta）
+        # 已在 env 层加锁；DHCP 绑定集中到阶段 1 之后一次写入，避免每台重启一次服务。
+        def prepare(i, name):
+            job.target(name, "running", stage=("链接" if linked else "完整") + "克隆中")
             dest = os.path.join(root, name, name + ".vmx")
             if os.path.exists(dest):
                 job.log("[%s] 已存在，跳过" % name, "warn")
                 job.target(name, "error", stage="目标目录已存在", msg="跳过")
-                continue
+                return None
             ok, msg = vmops.clone_vm(vm["vmx"], dest, linked=linked)
             if not ok:
                 job.log("[%s] 克隆失败: %s" % (name, msg), "error")
                 job.target(name, "error", stage="克隆失败", msg=msg)
-                job.result(name=name, ok=False, msg=msg)
-                job.progress(i + 1)
-                continue
+                return None
             try:
                 vmops.update_vmx(dest, {"displayName": name})
             except Exception:  # noqa: BLE001
@@ -329,7 +343,9 @@ def api_vm_clone(handler, body):
                     "template": "clone-of:" + vm["name"], "note": "",
                 }
             env.update_meta(_clone_meta)
+
             token = None
+            ip = ips_for[i] if static else ""
             new_mac = vmops.read_vmx(dest).get("ethernet0.address", "")
             if do_identity:
                 job.target(name, "running", stage="写入身份 seed")
@@ -337,7 +353,6 @@ def api_vm_clone(handler, body):
                     vmops.eject_install_media(dest)
                 except Exception:  # noqa: BLE001
                     pass
-                ip = ips_for[i] if static else ""
                 cidr = "%s/%d" % (ip, net["prefix"]) if ip else ""
                 token = identity.new_token()
                 iso, err = identity.build_identity_seed(
@@ -347,67 +362,133 @@ def api_vm_clone(handler, body):
                 if not iso:
                     job.log("[%s] %s" % (name, err), "error")
                     job.target(name, "error", stage="身份 seed 生成失败", msg=err)
-                    job.result(name=name, ok=False, msg=err)
-                    job.progress(i + 1)
-                    continue
+                    return None
                 vmops.attach_cdrom(dest, iso)
                 identity.register_pending(token, name, dest)
-                if ip:
-                    okr, msg_r = netconf.add_reservations(
-                        net["vmnet"], [{"name": name, "mac": new_mac, "ip": ip}])
-                    job.log("[%s] IP 绑定 %s: %s" % (name, ip, msg_r), "info" if okr else "warn")
+                job.log("[%s] 身份初始化介质已挂载（主机名 %s%s）"
+                        % (name, name, "，IP " + ip if ip else ""))
+            return {"i": i, "name": name, "dest": dest, "token": token,
+                    "ip": ip, "new_mac": new_mac}
 
-                    def _set_ip(meta, _k=env.meta_key(dest), _ip=ip):
-                        m = meta.setdefault(_k, {})
-                        m["ip"] = _ip
+        prepared, n = [], 0
+        with cf.ThreadPoolExecutor(max_workers=conc) as ex:
+            futs = {ex.submit(prepare, i, name): name for i, name in enumerate(names)}
+            for f in cf.as_completed(futs):
+                name = futs[f]
+                try:
+                    rec = f.result()
+                except Exception as e:  # noqa: BLE001
+                    rec = None
+                    job.log("[%s] 克隆异常: %s" % (name, e), "error")
+                    job.target(name, "error", stage="克隆异常", msg=str(e))
+                n += 1
+                job.progress(n)
+                if rec:
+                    prepared.append(rec)
+                else:
+                    job.result(name=name, ok=False, msg="克隆或身份 seed 失败")
+        prepared.sort(key=lambda r: r["i"])
+
+        if was_running:
+            try:
+                okr, msgr = vmops.power_on(vm["vmx"])
+                job.log("模板 %s 已恢复开机" % vm["name"] if okr
+                        else "模板恢复开机失败: %s" % msgr, "info" if okr else "warn")
+            except Exception as e:  # noqa: BLE001
+                job.log("模板恢复开机异常: %s" % e, "warn")
+
+        if static and prepared:
+            items = [{"name": r["name"], "mac": r["new_mac"], "ip": r["ip"]}
+                     for r in prepared if r["ip"]]
+            if items:
+                okr, msg_r = netconf.add_reservations(net["vmnet"], items)
+                job.log("静态 IP 绑定 %d 条: %s" % (len(items), msg_r), "info" if okr else "warn")
+
+                def _set_ips(meta, _rs=prepared):
+                    for r in _rs:
+                        if not r["ip"]:
+                            continue
+                        m = meta.setdefault(env.meta_key(r["dest"]), {})
+                        m["ip"] = r["ip"]
                         m["ipMode"] = "static"
-                    env.update_meta(_set_ip)
-                job.log("[%s] 身份初始化介质已挂载（主机名 %s%s）" % (name, name, "，IP " + ip if ip else ""))
+                env.update_meta(_set_ips)
 
-            if power_on:
-                job.target(name, "running", stage="开机并等待首次启动")
-                okp, msgp = vmops.power_on(dest)
-                if not okp:
-                    job.log("[%s] 启动失败: %s" % (name, msgp), "error")
-                    job.target(name, "error", stage="启动失败", msg=msgp)
-                    job.result(name=name, ok=False, msg=msgp)
-                    job.progress(i + 1)
-                    continue
-                if do_identity and token:
-                    job.set_stage("等待克隆机首次启动完成身份初始化")
-                    job.target(name, "running", stage="等待首次启动应用身份（最长 4 分钟）")
-                    rep = _wait_identity(token, timeout=int(body.get("identityTimeout") or 240))
+        # 阶段 2：并发开机（共享一次运行态刷新）
+        powered = []
+        if want_power and prepared:
+            job.set_stage("开机")
+            with cf.ThreadPoolExecutor(max_workers=conc) as ex:
+                futs = {ex.submit(vmops.power_on, r["dest"], False, 0, False): r
+                        for r in prepared}
+                for f in cf.as_completed(futs):
+                    r = futs[f]
+                    try:
+                        okp, msgp = f.result()
+                    except Exception as e:  # noqa: BLE001
+                        okp, msgp = False, "异常: %s" % e
+                    if okp:
+                        powered.append(r)
+                    else:
+                        job.log("[%s] 启动失败: %s" % (r["name"], msgp), "error")
+                        job.target(r["name"], "error", stage="启动失败", msg=msgp)
+                        job.result(name=r["name"], ok=False, msg=msgp)
+            vmops.running_paths(force=True)
+
+        if not want_power:
+            for r in prepared:
+                job.target(r["name"], "done", stage="克隆完成（未开机）")
+                job.result(name=r["name"], ok=True, msg="克隆完成")
+
+        # 阶段 3：并发等待首次启动身份回报；事件唤醒，不再每台串行等 4 秒轮询
+        if do_identity and powered:
+            waiting = [r for r in powered if r["token"]]
+            job.set_stage("等待克隆机首次启动完成身份初始化")
+
+            def wait_ident(r):
+                job.target(r["name"], "running",
+                           stage="等待首次启动应用身份（最长 %d 秒）" % ident_timeout)
+                return r, identity.wait_identity_report(r["token"], timeout=ident_timeout)
+
+            with cf.ThreadPoolExecutor(max_workers=max(1, min(8, len(waiting)))) as ex:
+                futs = [ex.submit(wait_ident, r) for r in waiting]
+                for f in cf.as_completed(futs):
+                    try:
+                        r, rep = f.result()
+                    except Exception as e:  # noqa: BLE001
+                        job.log("等待身份回报异常: %s" % e, "error")
+                        continue
+                    name, token = r["name"], r["token"]
                     if not rep:
                         job.log("[%s] 等待身份回调超时：首次启动可能未完成或网络未起来" % name, "warn")
                         job.target(name, "error", stage="身份初始化未确认",
                                    msg="未收到首次启动回调，可稍后查报告或进控制台查看 /var/log/vmforge-identity.log")
                         job.result(name=name, ok=False, msg="身份初始化未确认")
+                        continue
+                    ev = identity.evaluate(rep)
+                    bad = [it for it in ev["items"] if not it["ok"] and it["name"] in
+                           ("hostname", "machine-id", "SSH Host Keys")]
+                    detail = "；".join("%s=%s" % (it["name"], "OK" if it["ok"] else it["detail"])
+                                       for it in ev["items"])
+                    job.log("[%s] 身份初始化报告：%s" % (name, detail))
+                    if bad:
+                        job.target(name, "error", stage="身份初始化校验未通过",
+                                   msg="；".join(x["name"] for x in bad))
                     else:
-                        ev = identity.evaluate(rep)
-                        bad = [it for it in ev["items"] if not it["ok"] and it["name"] in
-                               ("hostname", "machine-id", "SSH Host Keys")]
-                        detail = "；".join("%s=%s" % (it["name"], "OK" if it["ok"] else it["detail"]) for it in ev["items"])
-                        job.log("[%s] 身份初始化报告：%s" % (name, detail))
-                        if bad:
-                            job.target(name, "error", stage="身份初始化校验未通过",
-                                       msg="；".join(x["name"] for x in bad))
-                        else:
-                            job.target(name, "done", stage="克隆完成 · 身份已初始化", msg=rep.get("ip", "").strip())
-                            def _inst(meta, _k=env.meta_key(dest)):
-                                if _k in meta:
-                                    meta[_k]["installed"] = True
-                                    meta[_k]["identityAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                                    meta[_k]["identityToken"] = token
-                            env.update_meta(_inst)
-                else:
-                    job.target(name, "done", stage="克隆完成")
-                done += 1
-            else:
-                job.target(name, "done", stage="克隆完成（未开机）")
-                done += 1
-            job.progress(i + 1)
-            job.result(name=name, ok=True, msg="克隆完成")
+                        job.target(name, "done", stage="克隆完成 · 身份已初始化",
+                                   msg=rep.get("ip", "").strip())
+                        def _inst(meta, _k=env.meta_key(r["dest"]), _token=token):
+                            if _k in meta:
+                                meta[_k]["installed"] = True
+                                meta[_k]["identityAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                                meta[_k]["identityToken"] = _token
+                        env.update_meta(_inst)
+                    job.result(name=name, ok=True, msg="克隆完成")
+        elif powered:
+            for r in powered:
+                job.target(r["name"], "done", stage="克隆完成")
+                job.result(name=r["name"], ok=True, msg="克隆完成")
 
+        done = len(powered) if want_power else len(prepared)
         job.log("克隆结束：成功 %d 台" % done)
 
     jobs.run(job, work)

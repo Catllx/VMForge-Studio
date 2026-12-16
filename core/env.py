@@ -507,7 +507,19 @@ def read_inventory():
     return out
 
 
+_inventory_lock = threading.Lock()
+
+
 def register_in_inventory(vmx_path, display_name):
+    """把虚拟机登记进 Workstation 库（幂等、写入前自动备份、线程安全）。
+
+    inventory.vmls 是单个共享文件，批量创建/克隆并发时必须串行化读-改-写。
+    """
+    with _inventory_lock:
+        return _register_in_inventory_unlocked(vmx_path, display_name)
+
+
+def _register_in_inventory_unlocked(vmx_path, display_name):
     """把虚拟机登记进 Workstation 库（幂等，写入前自动备份）。"""
     p = inventory_path()
     if not os.path.isfile(p):
@@ -548,11 +560,16 @@ def unregister_from_inventory(vmx_path):
 
 
 def unregister_from_inventory_many(vmx_paths):
-    """批量从 VMware 全局 inventory 移除（一次读、一次写）。
+    """批量从 VMware 全局 inventory 移除（一次读、一次写，线程安全）。
 
     inventory.vmls 是单个共享文件，多线程各自 load→save 会互相覆盖；
     批量删除时由调用方集中调用本函数，不要并发写。
     """
+    with _inventory_lock:
+        return _unregister_from_inventory_many_unlocked(vmx_paths)
+
+
+def _unregister_from_inventory_many_unlocked(vmx_paths):
     paths = [os.path.normcase(os.path.normpath(p)) for p in (vmx_paths or []) if p]
     if not paths:
         return 0

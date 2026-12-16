@@ -27,13 +27,16 @@
 
 ## 1. 一眼看懂 / At a Glance
 
+> 表中耗时与台数为**特定环境下的本地参考值**，仅作旁证；CPU、磁盘、网络与 VMware 版本不同会有明显差异，不是性能承诺。  
+> Timings and counts below are **local reference values from one particular setup**, supporting evidence only; they vary widely with CPU, storage, networking and VMware version and are not a performance guarantee.
+
 | 指标 / Metric | 数值 / Value | 含义 / Meaning |
 |---|---|---|
 | 运行时依赖 / Runtime deps | **0** | 只用 Python 标准库 / Python stdlib only |
-| 内置解释器 / Bundled Python | **3.13.14 · 40 MB** | clone 后无需安装 Python / no Python install after clone |
-| 实测 ISO / Tested ISOs | **10 / 10** | 建机 + 无人值守装机全通过 / create + unattended install all passed |
-| 批量删除 20 台 / Delete 20 VMs | **2.14 s** | 旧串行逻辑约 2 分 32 秒 / old serial path ~2m32s |
-| 最多同时开机 / Max concurrent VMs | **无硬限制**（实测 100+ 台登记、7 台开机） | no hard cap (100+ registered, 7 powered on in tests) |
+| 内置解释器 / Bundled Python | **3.13.x · 约 40 MB** | 获取代码后无需安装 Python / no Python install needed |
+| 适配发行版 / Supported distros | Ubuntu / Debian / Rocky / AlmaLinux / openEuler / 麒麟 | Kickstart / Autoinstall / preseed 三条模板 / three answer-file templates |
+| 批量删除 / Batch delete | **并发 + 共享文件一次写入** | 避免逐台探测与逐台重启 DHCP / no per-VM probe or DHCP restart |
+| 同时开机数 / Concurrent VMs | **无硬限制**（取决于宿主机资源） | 实时画面端口按需分配 / VNC ports allocated on demand |
 | VNC 端口 / VNC ports | **按需分配 / on demand** | 开机才占端口，关机即释放 / allocated on power-on, released on power-off |
 | 界面 / UI | **亮 / 暗 · 中 / 英** | Light / Dark · Chinese / English |
 | 网络 / Network | **完全离线** | Fully offline; no telemetry, no cloud |
@@ -139,8 +142,9 @@
 | 实时画面 / Live screen | Workstation 原生 `RemoteDisplay.vnc.*` + noVNC 1.5 + 自写 WebSocket 代理（复用 58888，不额外开端口）；端口 5900–5959 **按需分配/释放** | Workstation native `RemoteDisplay.vnc.*` + noVNC 1.5 + a hand-written WebSocket bridge (reuses 58888); ports 5900–5959 are **allocated on demand and released on power-off** |
 | 键盘注入 / Keyboard injection | 纯标准库实现的极简 RFB 客户端，内含 DES，无需第三方库 | A minimal RFB client implemented with the stdlib, DES included, no third-party library |
 | 任务模型 / Job model | `data/jobs.json` 持久化、`MAX_JOBS=60`、stages / targets / percent / logs | Persisted in `data/jobs.json`, `MAX_JOBS=60`, with stages / targets / percent / logs |
-| 删除提速 / Faster deletion | 一次 `vmrun list` 快照 + 最多 5 台并发 + 三个共享文件各写一次；20 台实测 2.14s | One `vmrun list` snapshot, up to 5 parallel deletions, one write per shared file; 20 VMs in 2.14s |
-| 关机提速 / Faster power-off | 6 秒短探测 Tools；无 Tools 直接硬断电并标注「降级」，批量 2 台从 30s 降到 3.5–5.6s | A 6s Tools probe; VMs without Tools are powered off directly and marked as degraded — 2 VMs from 30s down to 3.5–5.6s |
+| 删除提速 / Faster deletion | 一次 `vmrun list` 快照 + 最多 5 台并发 + 三个共享文件各写一次；逐台探测与逐台 DHCP 重启被合并 | One `vmrun list` snapshot, up to 5 parallel deletions, one write per shared file; per-VM probes and DHCP restarts are merged |
+| 关机提速 / Faster power-off | 短超时探测 Tools；无 Tools 直接硬断电并标注「降级」，避免每台等满软关机超时 | A short-timeout Tools probe; VMs without Tools are powered off directly and marked as degraded, avoiding a full soft-shutdown timeout per VM |
+| 批量任务并发 / Batch concurrency | 磁盘/应答文件创建、开机、克隆、回报等待分阶段并发；DHCP 绑定集中写入并后台重启 | Disk/answer-file creation, power-on, cloning and report waiting are phased and concurrent; DHCP bindings are written in one batch and the service restarts in the background |
 | 程序与数据分离 / Code/data split | `core/`、`web/`、`server.py`、`runtime/` 是程序；`data/`、`seeds/`、`logs/`、`vms/` 首次启动自动创建 | `core/`, `web/`, `server.py`, `runtime/` are the program; `data/`, `seeds/`, `logs/`, `vms/` are created on first run |
 
 ---
@@ -150,9 +154,9 @@
 | 简体中文 | English |
 |---|---|
 |  适合：单机实验环境、教学/培训、离线内网、需要反复重装与批量克隆的 Linux 实验台、个人学习二开。 |  Good for: single-machine labs, teaching/training, offline intranets, Linux test benches that are reinstalled and cloned repeatedly, and personal learning/hacking. |
-|  已实测 10 个 ISO：Ubuntu 24.04 / 26.04、Debian 13、Rocky 9 / 10、AlmaLinux 9 / 10、openEuler 24.03、银河麒麟 V10 SP3 / V11。 |  Tested with 10 ISOs: Ubuntu 24.04 / 26.04, Debian 13, Rocky 9 / 10, AlmaLinux 9 / 10, openEuler 24.03, Kylin V10 SP3 / V11. |
+|  已适配：Ubuntu 24.04 / 26.04、Debian 13、Rocky 9 / 10、AlmaLinux 9 / 10、openEuler 24.03、银河麒麟 V10 SP3 / V11。 |  Supported: Ubuntu 24.04 / 26.04, Debian 13, Rocky 9 / 10, AlmaLinux 9 / 10, openEuler 24.03, Kylin V10 SP3 / V11. |
 |  本机没有的 OS **不做**无人值守自动安装，但仍可「新建空虚拟机 + 挂载 ISO 手动安装」，能建能装。 |  OSes not present locally have **no** unattended install, but you can still create an empty VM, attach the ISO and install manually. |
-|  不做：Windows 服务/开机自启（Session 0 中 `vmrun` 恒返回 `rc=5`）、Linked Clone、性能监控平台、SQLite/数据库、公司级多用户与权限体系、跨主机集群。 |  Out of scope: Windows service / auto-start (`vmrun` always returns `rc=5` in Session 0), Linked Clone, monitoring platform, SQLite/databases, enterprise multi-user/RBAC, multi-host clustering. |
+|  不做：Windows 服务/开机自启（Session 0 中 `vmrun` 恒返回 `rc=5`）、性能监控平台、SQLite/数据库、公司级多用户与权限体系、跨主机集群。 |  Out of scope: Windows service / auto-start (`vmrun` always returns `rc=5` in Session 0), monitoring platform, SQLite/databases, enterprise multi-user/RBAC, multi-host clustering. |
 |  服务默认绑定 `0.0.0.0:58888`：同网段设备可访问。首次登录请立即修改默认密码，并用防火墙限制端口。 |  The service binds `0.0.0.0:58888` by default: devices on the same network can reach it. Change the default password immediately and restrict the port with a firewall. |
 
 ---
@@ -165,5 +169,5 @@
 | [可视化展示页](../index.html) —— 可用 GitHub Pages 直接发布 | [Visual showcase](../index.html) — publishable directly with GitHub Pages |
 | [二开说明](DEVELOPMENT.md) —— 架构、模块地图、加功能步骤与常见坑 | [Developer guide](DEVELOPMENT.md) — architecture, module map, how to extend, and pitfalls |
 | [发布指南](README.md) —— 放到 GitHub 的完整步骤与许可证说明 | [Publishing guide](README.md) — full GitHub publishing steps and license notes |
-| [通用性、开发环境与适配范围](COMPATIBILITY.md) —— 不同网段实测、10 个 ISO、需交互的环节、`example` 示例约定 | [Portability, dev environment & compatibility](COMPATIBILITY.md) — subnet tests, 10 ISOs, manual steps, `example` conventions |
+| [通用性与适配范围](COMPATIBILITY.md) —— 跨网段机制、已适配发行版、需交互的环节、`example` 示例约定 | [Portability & compatibility](COMPATIBILITY.md) — subnet handling, supported distros, manual steps, `example` conventions |
 | [全部截图](screenshots/) —— 原始 PNG | [All screenshots](screenshots/) — original PNGs |

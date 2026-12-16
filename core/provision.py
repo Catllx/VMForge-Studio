@@ -419,19 +419,33 @@ def create_batch(job, spec):
 
     created = []
     job.set_stage("创建磁盘与配置")
-    for vm in vms:
+    # 磁盘创建 / seed ISO 生成 / vmx 写入彼此独立，串行做批量时 N 台要等 N × 单台耗时。
+    # 并发度默认 3：vdiskmanager 与 mkisofs 都是磁盘 I/O 型，过高反而互相抢带宽。
+    create_conc = max(1, min(6, int(spec.get("createConcurrency") or 3)))
+    job.log("并行创建虚拟机文件（并发 %d）" % create_conc)
+
+    def _create(vm):
         job.log("创建 %s ..." % vm["name"])
         job.target(vm["name"], "running", stage="创建磁盘与应答文件")
-        ok, msg = create_one(job, vm, spec)
-        if ok:
-            created.append(vm)
-            job.progress(len(created), count)
-            job.target(vm["name"], "running", stage="虚拟机文件已生成")
-            job.result(name=vm["name"], ok=True, msg="创建完成", vmx=msg)
-        else:
-            job.log("  [%s] 失败: %s" % (vm["name"], msg), "error")
-            job.target(vm["name"], "error", stage="创建失败", msg=msg)
-            job.result(name=vm["name"], ok=False, msg=msg)
+        return vm, create_one(job, vm, spec)
+
+    with cf.ThreadPoolExecutor(max_workers=create_conc) as ex:
+        futs = [ex.submit(_create, vm) for vm in vms]
+        for f in cf.as_completed(futs):
+            try:
+                vm, (ok, msg) = f.result()
+            except Exception as e:  # noqa: BLE001
+                job.log("  创建线程异常: %s" % e, "error")
+                continue
+            if ok:
+                created.append(vm)
+                job.progress(len(created), count)
+                job.target(vm["name"], "running", stage="虚拟机文件已生成")
+                job.result(name=vm["name"], ok=True, msg="创建完成", vmx=msg)
+            else:
+                job.log("  [%s] 失败: %s" % (vm["name"], msg), "error")
+                job.target(vm["name"], "error", stage="创建失败", msg=msg)
+                job.result(name=vm["name"], ok=False, msg=msg)
 
     # 实时画面端口改为按需分配：开机前由 power_on 调 vnc_setup 分配，关机后释放。
     # 这样 100+ 台虚拟机也不会占满 5900-5959，只有实际运行的机器占端口。
@@ -443,11 +457,13 @@ def create_batch(job, spec):
 
     t_power = {}
     if spec.get("powerOn"):
-        conc = int(spec.get("concurrency") or 3)
+        conc = int(spec.get("concurrency") or 4)
         job.set_stage("开机")
         job.log("开始并行开机（并发 %d）..." % conc)
         with cf.ThreadPoolExecutor(max_workers=max(1, conc)) as ex:
-            futs = {ex.submit(vmops.power_on, os.path.join(v["folder"], v["name"] + ".vmx")): v for v in created}
+            futs = {ex.submit(vmops.power_on,
+                              os.path.join(v["folder"], v["name"] + ".vmx"),
+                              False, 0, False): v for v in created}
             for f in cf.as_completed(futs):
                 v = futs[f]
                 ok, msg = f.result()
@@ -463,6 +479,7 @@ def create_batch(job, spec):
                 if not ok:
                     job.target(v["name"], "error", stage="开机失败", msg=msg)
                 job.result(name=v["name"], ok=ok, msg=msg)
+        vmops.running_paths(force=True)
         if not t_power and created:
             job.set_stage("开机失败")
 
@@ -504,46 +521,87 @@ def create_batch(job, spec):
         confirmed = {}
         hits = {}
         stall = {}   # name -> {"sig": (磁盘MB, 已回报, ready), "since": ts, "warn": ts}
+        confirm_marks = (20, 30, 40, 50, 62, 76, 92, 112)
+        install_started = set()
+
+        def _probe(name, vmx, planned_ip, vm, elapsed):
+            """只读探测一台机器的安装状态，供每轮并发调用。"""
+            token = vm.get("installToken") or ""
+            reported = False
+            ip = planned_ip
+            how = ""
+            if token:
+                rep = identity.get_install_report(token) or {}
+                reported = rep.get("status") == "received"
+                if reported:
+                    ip = (rep.get("ip") or "").strip() or planned_ip
+                # 系统真的装完并首次启动才会回报；再确认 SSH 已起来即真正可登录
+                ready = bool(reported and ip and vmops.tcp_open(ip, 22, timeout=0.8))
+                if ready:
+                    how = "装好的系统首次启动回报，SSH 已可连"
+            else:
+                # 没拿到回报 token（生成回调地址失败等）才退回端口探测，可能提前判定
+                ready, ip2, how_old = vmops.guest_ready(vmx, planned_ip)
+                ip = ip2 or ip
+                # Ubuntu 的安装器在安装过程中就会开着 22 端口（subiquity 自带的 sshd），
+                # 光看端口会把它当"装完"。实测安装至少 5 分钟，所以 subiquity 加一个下限。
+                if ready and fam.get(name) == "subiquity" and elapsed < 330:
+                    ready = False
+                if ready:
+                    how = {"tools": "Tools", "ssh": "SSH 端口", "lease": "DHCP 租约",
+                           "rdp": "RDP 端口"}.get(how_old, str(how_old))
+            return {"ip": ip, "how": how, "ready": bool(ready), "reported": reported,
+                    "token": token, "disk": _disk_mb(vmx)}
+
         while pending and time.time() < deadline:
+            now = time.time()
+            # VNC 按键串行、且只在提示可能出现的时间窗内敲；提示比旧版假设出现得更早，
+            # 所以从 20 秒起短间隔重试。磁盘开始增长即说明安装已启动，立刻停手，
+            # 避免继续把字符打进安装器界面。
+            for name, (vmx, _ip, _vm) in list(pending.items()):
+                if fam.get(name) != "subiquity" or name in install_started:
+                    continue
+                elapsed = now - t_power.get(name, t_batch)
+                for mark in confirm_marks:
+                    if elapsed >= mark and mark not in confirmed.get(name, set()):
+                        confirmed.setdefault(name, set()).add(mark)
+                        # 只有确认画面已不是 GRUB 菜单/编辑器才敲 yes；
+                        # 否则让 GRUB 自己超时启动，绝不把字符打进编辑器。
+                        if _grub_screen(vmx) is not False:
+                            job.log("  [%s] 仍在 GRUB 阶段，暂不发送确认按键（第 %d 秒）"
+                                    % (name, mark), "warn")
+                            break
+                        vmops.type_text(vmx, "yes")
+                        time.sleep(0.2)
+                        vmops.type_text(vmx, "\n")
+                        job.log("  [%s] 自动确认 autoinstall 提示（第 %d 秒）" % (name, mark), "info")
+                        break
+
+            # 每轮的端口探测、磁盘占用、Tools 检查彼此独立，并发跑完再统一更新状态
+            probes = {}
+            with cf.ThreadPoolExecutor(max_workers=max(1, min(8, len(pending)))) as ex:
+                futs = {ex.submit(_probe, name, vmx, planned_ip, vm,
+                                  now - t_power.get(name, t_batch)): name
+                        for name, (vmx, planned_ip, vm) in list(pending.items())}
+                for f in cf.as_completed(futs):
+                    name = futs[f]
+                    try:
+                        probes[name] = f.result()
+                    except Exception as e:  # noqa: BLE001
+                        job.log("  [%s] 安装状态探测异常: %s" % (name, e), "warn")
+
             for name, (vmx, planned_ip, vm) in list(pending.items()):
-                elapsed = time.time() - t_power.get(name, t_batch)
-                if fam.get(name) == "subiquity":
-                    for mark in (55, 80, 105, 130, 160):
-                        if elapsed >= mark and mark not in confirmed.get(name, set()):
-                            vmops.type_text(vmx, "yes")
-                            time.sleep(0.4)
-                            vmops.type_text(vmx, "\n")
-                            time.sleep(0.4)
-                            confirmed.setdefault(name, set()).add(mark)
-                            job.log("  [%s] 自动确认 autoinstall 提示（第 %d 秒）" % (name, mark), "info")
-                token = vm.get("installToken") or ""
-                reported = False
-                ip = planned_ip
-                how = ""
-                if token:
-                    rep = identity.get_install_report(token) or {}
-                    reported = rep.get("status") == "received"
-                    if reported:
-                        ip = (rep.get("ip") or "").strip() or planned_ip
-                    # 系统真的装完并首次启动才会回报；再确认 SSH 已起来即真正可登录
-                    ready = bool(reported and ip and vmops.tcp_open(ip, 22, timeout=1.5))
-                    if ready:
-                        how = "装好的系统首次启动回报，SSH 已可连"
-                else:
-                    # 没拿到回报 token（生成回调地址失败等）才退回端口探测，可能提前判定
-                    ready, ip2, how_old = vmops.guest_ready(vmx, planned_ip)
-                    ip = ip2 or ip
-                    # Ubuntu 的安装器在安装过程中就会开着 22 端口（subiquity 自带的 sshd），
-                    # 光看端口会把它当"装完"。实测安装至少 5 分钟，所以 subiquity 加一个下限。
-                    if ready and fam.get(name) == "subiquity" and elapsed < 330:
-                        ready = False
-                    if ready:
-                        how = {"tools": "Tools", "ssh": "SSH 端口", "lease": "DHCP 租约",
-                               "rdp": "RDP 端口"}.get(how_old, str(how_old))
+                r = probes.get(name)
+                if not r:
+                    continue
+                elapsed = now - t_power.get(name, t_batch)
+                ip, how, ready, reported = r["ip"], r["how"], r["ready"], r["reported"]
+                if r["disk"] > 200:
+                    install_started.add(name)
                 if ready:
                     # 端口探测路径要求连续两次探测都就绪（安装途中也可能短暂开端口）；
                     # 回报路径已由"装完首次启动 + SSH 可连"双重确认，无需复检。
-                    if token:
+                    if r["token"]:
                         hits[name] = 2
                     else:
                         hits[name] = hits.get(name, 0) + 1
@@ -551,7 +609,7 @@ def create_batch(job, spec):
                     hits[name] = 0
 
                 # 进展信号：主磁盘实际占用 + 是否已回报 + 是否就绪。长时间不变就判定"卡住"，打印诊断
-                sig = (_disk_mb(vmx), reported, bool(ready))
+                sig = (r["disk"], reported, bool(ready))
                 st = stall.setdefault(name, {"sig": sig, "since": time.time(), "warn": 0.0})
                 if sig != st["sig"]:
                     st["sig"] = sig
@@ -560,7 +618,7 @@ def create_batch(job, spec):
 
                 if ready and hits.get(name, 0) >= 2:
                     done[name] = ip
-                    secs = int(time.time() - t_power.get(name, t_batch))
+                    secs = int(now - t_power.get(name, t_batch))
                     inst_secs[name] = secs
                     job.log("  [%s] 安装完成，IP = %s（%s），耗时 %s"
                             % (name, ip, how, _dur(secs)), "info")
@@ -591,7 +649,8 @@ def create_batch(job, spec):
                                 % (name, _dur(idle), sig[0]), "warn")
                         _diagnose(job, name, vmx, planned_ip)
             if pending:
-                time.sleep(3)
+                # 回报到达即唤醒，不再固定睡满 3 秒；超时上限与诊断节奏不变
+                identity.wait_install_activity(3)
         for name in list(pending):
             vmx, planned_ip, vm = pending[name]
             tok = vm.get("installToken") or ""
@@ -659,6 +718,24 @@ def _debian_menu_visible(vmx):
     bar_ok = min(p_bar) > 140                               # 高亮条浅灰
     logo_ok = p_logo[2] > 90 and p_logo[2] >= p_logo[0]    # 右下角蓝色漩涡
     return bg_ok and bar_ok and logo_ok
+
+
+def _grub_screen(vmx):
+    """判断当前画面是否仍是 GRUB 菜单/编辑器。
+
+    自动确认 autoinstall 提示必须避开 GRUB 阶段：字符串 "yes" 里的 e 会让 GRUB
+    菜单进入编辑模式，把按键全打进编辑器，安装器再也不会启动。GRUB 菜单是蓝底，
+    编辑器有清晰的白色矩形边框；subiquity 的确认提示是黑底白字、无边框。
+    返回 True/False；拿不到画面时返回 None（调用方应保守跳过）。
+    """
+    pts = [(0.05, 0.5), (0.20, 0.45), (0.80, 0.45), (0.50, 0.28), (0.50, 0.62)]
+    res = vmops.screen_pixels(vmx, pts, prefix="grubchk")
+    if not res:
+        return None
+    _w, _h, (bg, left, right, top, bottom) = res
+    blue = bg[2] > 60 and (bg[2] - bg[0]) > 20
+    border = sum(1 for p in (left, right, top, bottom) if min(p) > 120) >= 2
+    return blue or border
 
 
 def _inject_debian_boot(job, name, vmx, token, timeout=240):
